@@ -19,7 +19,7 @@ jobs:
             unzip -o KnowledgePlayer_Android_src.zip -d .
           fi
 
-      - name: Apply v4.2.15 patches and Gemini-ratio black star icon
+      - name: Apply v4.2.17 patches and 25% outline star button
         run: |
           python3 -c "import PIL" 2>/dev/null || pip install -q pillow
           python3 - << 'EOF'
@@ -32,8 +32,8 @@ jobs:
 
           g_path = "app/build.gradle.kts"
           g = open(g_path, encoding="utf-8").read()
-          g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 127', g, count=1)
-          g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "4.2.15"', g, count=1)
+          g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 129', g, count=1)
+          g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "4.2.17"', g, count=1)
           open(g_path, "w", encoding="utf-8").write(g)
 
           pa_path = "app/src/main/java/com/knowledge/videoplayer/PlayerActivity.kt"
@@ -45,8 +45,10 @@ jobs:
           pa = rep_once(pa, old_next, '        btnNextVideo = makeSideBtn("次", "#00000000", sideBtnSizeDp).apply {', "pa_next_circle")
           pa = rep_once(pa, '        val btnGptG = makeSideBtn("G", "#00000000", sideBtnSizeDp).apply {', '        btnGptG = makeSideBtn("G", "#00000000", sideBtnSizeDp).apply {', "pa_gpt_field")
           old_ex = '        btnExplain.setTextColor(Color.parseColor(if (showExplain) "#10A37F" else exOffFg))\n        btnExplain.background = GradientDrawable().apply {\n            shape = GradientDrawable.OVAL\n            setColor(Color.TRANSPARENT)\n            setStroke(dp(1), Color.parseColor(if (showExplain) "#EE10A37F" else exOffStroke))\n        }'
-          new_ex = '        btnExplain.setTextColor(Color.parseColor(exOffFg))\n        btnExplain.background = GradientDrawable().apply {\n            shape = GradientDrawable.OVAL\n            setColor(Color.TRANSPARENT)\n            setStroke(dp(1), Color.parseColor(exOffStroke))\n        }'
-          pa = rep_once(pa, old_ex, new_ex, "pa_explain_no_glow")
+          star_bg_expr = 'android.graphics.drawable.LayerDrawable(arrayOf(getDrawable(R.drawable.ic_explain_star_outline)!!)).apply { setLayerGravity(0, Gravity.CENTER); setLayerSize(0, dp(16), dp(16)) }'
+          new_ex = '        btnExplain.text = ""\n        btnExplain.background = ' + star_bg_expr
+          pa = rep_once(pa, old_ex, new_ex, "pa_explain_outline_star")
+
           pa_new = re.sub(r'(btnExplain\s*=\s*makeSideBtn\(\s*)"解"', r'\1""', pa)
           if pa_new == pa:
               pa_new = re.sub(r'(makeSideBtn\(\s*)"解"', r'\1""', pa, count=1)
@@ -54,6 +56,11 @@ jobs:
               pa_new = re.sub(r'(btnExplain\s*=\s*TextView[\s\S]{0,160}?text\s*=\s*)"解"', r'\1""', pa, count=1)
           assert pa_new != pa, "[pa_explain_no_text] failed to find btnExplain label"
           pa = re.sub(r'btnExplain\.text\s*=\s*"解"', 'btnExplain.text = ""', pa_new)
+
+          m_gpt_add = re.search(r'[^\n]*addView\(\s*btnGptG\b[^\n]*\)', pa)
+          assert m_gpt_add, "[pa_swap_explain_gpt] addView(btnGptG) not found"
+          swap_code = '\n        run {\n            btnExplain.text = ""\n            btnExplain.background = ' + star_bg_expr + '\n            val _p = btnExplain.parent as? LinearLayout\n            if (_p != null && btnGptG.parent === _p) {\n                val _i1 = _p.indexOfChild(btnExplain)\n                val _i2 = _p.indexOfChild(btnGptG)\n                val _lp1 = btnExplain.layoutParams\n                val _lp2 = btnGptG.layoutParams\n                if (_i1 >= 0 && _i2 >= 0 && _i1 != _i2) {\n                    _p.removeView(btnExplain)\n                    _p.removeView(btnGptG)\n                    if (_i1 < _i2) {\n                        _p.addView(btnGptG, _i1, _lp1)\n                        _p.addView(btnExplain, _i2, _lp2)\n                    } else {\n                        _p.addView(btnExplain, _i2, _lp2)\n                        _p.addView(btnGptG, _i1, _lp1)\n                    }\n                }\n            }\n        }'
+          pa = pa[:m_gpt_add.end()] + swap_code + pa[m_gpt_add.end():]
           open(pa_path, "w", encoding="utf-8").write(pa)
 
           ma_path = "app/src/main/java/com/knowledge/videoplayer/MainActivity.kt"
@@ -85,7 +92,6 @@ jobs:
           for old_icon in glob.glob(os.path.join(res, "**/ic_launcher*"), recursive=True):
               if os.path.isfile(old_icon):
                   os.remove(old_icon)
-                  print("Removed old icon:", old_icon)
 
           mf_path = "app/src/main/AndroidManifest.xml"
           mf = open(mf_path, encoding="utf-8").read()
@@ -95,6 +101,10 @@ jobs:
 
           for d in ["drawable", "drawable-v24", "mipmap-anydpi-v26"]:
               os.makedirs(os.path.join(res, d), exist_ok=True)
+
+          star_outline_xml = '<?xml version="1.0" encoding="utf-8"?>\n<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="16dp" android:height="16dp" android:viewportWidth="64" android:viewportHeight="64">\n    <path android:fillColor="#00000000" android:strokeColor="#40FFFFFF" android:strokeWidth="3.6" android:strokeLineJoin="round" android:strokeLineCap="round" android:pathData="M31.60,5.80 Q32.00,4.00 32.40,5.80 C35.80,21.10 42.90,28.20 58.20,31.60 Q60.00,32.00 58.20,32.40 C42.90,35.80 35.80,42.90 32.40,58.20 Q32.00,60.00 31.60,58.20 C28.20,42.90 21.10,35.80 5.80,32.40 Q4.00,32.00 5.80,31.60 C21.10,28.20 28.20,21.10 31.60,5.80 Z"/>\n</vector>\n'
+          with open(os.path.join(res, "drawable/ic_explain_star_outline.xml"), "w", encoding="utf-8") as f:
+              f.write(star_outline_xml)
 
           bg_xml = '<?xml version="1.0" encoding="utf-8"?>\n<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">\n    <path android:fillColor="#FFFFFF" android:pathData="M0,0h108v108h-108z"/>\n</vector>\n'
           fg_xml = '<?xml version="1.0" encoding="utf-8"?>\n<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">\n    <path android:fillColor="#000000" android:pathData="M53.60,27.80 Q54.00,26.00 54.40,27.80 C57.80,43.10 64.90,50.20 80.20,53.60 Q82.00,54.00 80.20,54.40 C64.90,57.80 57.80,64.90 54.40,80.20 Q54.00,82.00 53.60,80.20 C50.20,64.90 43.10,57.80 27.80,54.40 Q26.00,54.00 27.80,53.60 C43.10,50.20 50.20,43.10 53.60,27.80 Z"/>\n</vector>\n'
@@ -170,7 +180,7 @@ jobs:
               render_icon(base_sz, 1.45, (255, 255, 255, 255), True).save(os.path.join(out_dir, "ic_launcher_round.png"))
               render_icon(fg_sz, 1.00, None, False).save(os.path.join(out_dir, "ic_launcher_foreground.png"))
 
-          print("All v4.2.15 patches applied successfully!")
+          print("All v4.2.17 patches applied successfully!")
           EOF
 
       - name: Set up JDK 17
