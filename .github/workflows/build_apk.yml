@@ -1,21 +1,83 @@
-      - name: Apply 4-point star icon (v4.2.11)
+name: Build KnowledgePlayer APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Auto-unzip source package
         run: |
-          python3 -m pip install --quiet pillow
+          if [ -f "KnowledgePlayer_Android_src.zip" ]; then
+            unzip -o KnowledgePlayer_Android_src.zip -d .
+          fi
+
+      - name: Apply v4.2.11 patches and 4-point star icon
+        run: |
+          python3 -c "import PIL" 2>/dev/null || pip install -q pillow
           python3 - << 'EOF'
           import os, re
           from PIL import Image, ImageDraw
 
-          # 1. 更新版本号为 4.2.11 (123)
-          gradle_path = "app/build.gradle.kts"
-          if os.path.exists(gradle_path):
-              with open(gradle_path, "r", encoding="utf-8") as f:
-                  g = f.read()
-              g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 123', g)
-              g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "4.2.11"', g)
-              with open(gradle_path, "w", encoding="utf-8") as f:
-                  f.write(g)
+          def rep_once(s, old, new, label):
+              assert s.count(old) == 1, f"[{label}] expected 1, found {s.count(old)}"
+              return s.replace(old, new, 1)
 
-          # 2. 生成自适应矢量图标 (Android 8+ / Galaxy S24 Ultra 原生无损矢量渲染)
+          # 1. 更新版本号为 4.2.11 (123)
+          g_path = "app/build.gradle.kts"
+          g = open(g_path, encoding="utf-8").read()
+          g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 123', g, count=1)
+          g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "4.2.11"', g, count=1)
+          open(g_path, "w", encoding="utf-8").write(g)
+
+          # 2. PlayerActivity 补丁（次圆框、解常显且不发绿）
+          pa_path = "app/src/main/java/com/knowledge/videoplayer/PlayerActivity.kt"
+          pa = open(pa_path, encoding="utf-8").read()
+          pa = rep_once(pa, "    private lateinit var btnSubMode: TextView", "    private lateinit var btnSubMode: TextView\n    private lateinit var leftTopStack: LinearLayout\n    private lateinit var btnGptG: TextView", "pa_fields")
+          pa = rep_once(pa, "        leftMarginView.visibility = vis\n        seekProgress.visibility = vis", "        val inv = if (visible) View.VISIBLE else View.INVISIBLE\n        leftMarginView.visibility = View.VISIBLE\n        if (::leftTopStack.isInitialized) leftTopStack.visibility = inv\n        if (::btnSubMode.isInitialized) btnSubMode.visibility = inv\n        if (::btnGptG.isInitialized) btnGptG.visibility = inv\n        if (::btnExplain.isInitialized) btnExplain.visibility = View.VISIBLE\n        seekProgress.visibility = vis", "pa_keep_explain")
+          pa = rep_once(pa, "        val leftTopStack = LinearLayout(this).apply {", "        leftTopStack = LinearLayout(this).apply {", "pa_leftTopStack")
+          old_next = '        btnNextVideo = TextView(this).apply {\n            text = "次"\n            gravity = Gravity.CENTER\n            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)\n            background = null\n            layoutParams = LinearLayout.LayoutParams(dp(sideBtnSizeDp), dp(sideBtnSizeDp))'
+          pa = rep_once(pa, old_next, '        btnNextVideo = makeSideBtn("次", "#00000000", sideBtnSizeDp).apply {', "pa_next_circle")
+          pa = rep_once(pa, '        val btnGptG = makeSideBtn("G", "#00000000", sideBtnSizeDp).apply {', '        btnGptG = makeSideBtn("G", "#00000000", sideBtnSizeDp).apply {', "pa_gpt_field")
+          old_ex = '        btnExplain.setTextColor(Color.parseColor(if (showExplain) "#10A37F" else exOffFg))\n        btnExplain.background = GradientDrawable().apply {\n            shape = GradientDrawable.OVAL\n            setColor(Color.TRANSPARENT)\n            setStroke(dp(1), Color.parseColor(if (showExplain) "#EE10A37F" else exOffStroke))\n        }'
+          new_ex = '        btnExplain.setTextColor(Color.parseColor(exOffFg))\n        btnExplain.background = GradientDrawable().apply {\n            shape = GradientDrawable.OVAL\n            setColor(Color.TRANSPARENT)\n            setStroke(dp(1), Color.parseColor(exOffStroke))\n        }'
+          pa = rep_once(pa, old_ex, new_ex, "pa_explain_no_glow")
+          open(pa_path, "w", encoding="utf-8").write(pa)
+
+          # 3. MainActivity 补丁（视频页导入按钮）
+          ma_path = "app/src/main/java/com/knowledge/videoplayer/MainActivity.kt"
+          ma = open(ma_path, encoding="utf-8").read()
+          vid_anchor = '        val allSubVideos = AppStore.getVideos(this).filter { it.subjectId == curSub.id }\n        val videos = if (searchQuery.isEmpty()) allSubVideos else allSubVideos.filter { it.title.contains(searchQuery, ignoreCase = true) }\n\n\n\n        if (videos.isEmpty()) {'
+          vid_insert = '        val allSubVideos = AppStore.getVideos(this).filter { it.subjectId == curSub.id }\n        val videos = if (searchQuery.isEmpty()) allSubVideos else allSubVideos.filter { it.title.contains(searchQuery, ignoreCase = true) }\n\n        val addVideoBtn = makeActionButton("+ 動画を追加", primary = false) {\n            val opts = arrayOf("動画・字幕ファイルを選択", "フォルダを一括追加")\n            AlertDialog.Builder(this@MainActivity)\n                .setTitle("「${curSub.name}」に追加")\n                .setItems(opts) { _, which ->\n                    if (which == 0) pickFilesLauncher.launch(arrayOf("*/*"))\n                    else pickFolderLauncher.launch(null)\n                }\n                .show()\n        }.apply {\n            layoutParams = LinearLayout.LayoutParams(\n                LinearLayout.LayoutParams.MATCH_PARENT,\n                dp(44)\n            ).apply { bottomMargin = dp(14) }\n        }\n        contentContainer.addView(addVideoBtn)\n\n        if (videos.isEmpty()) {'
+          ma = rep_once(ma, vid_anchor, vid_insert, "ma_video_import")
+          open(ma_path, "w", encoding="utf-8").write(ma)
+
+          # 4. CardStudyActivity 补丁（默写模式顶部锚定 + 保留手动滚动）
+          ca_path = "app/src/main/java/com/knowledge/videoplayer/CardStudyActivity.kt"
+          ca = open(ca_path, encoding="utf-8").read()
+          m_if = re.search(r'(textScroll\.isFillViewport\s*=\s*true[\s\S]*?)(\n\s*\}\s*else\s*\{)', ca)
+          assert m_if, "isFillViewport block not found"
+          blk = m_if.group(1)
+          blk = re.sub(r'Gravity\.BOTTOM', 'Gravity.TOP', blk)
+          blk = re.sub(r'tvCardText\.setPadding\([^\n]+', 'tvCardText.setPadding(dp(20), (resources.displayMetrics.heightPixels * 0.215f).toInt().coerceAtLeast(dp(155)), dp(20), dp(82))', blk)
+          if 'tvCardText.gravity' not in blk:
+              blk += '\n            tvCardText.gravity = Gravity.TOP or Gravity.START'
+          if 'tvCardText.setPadding' not in blk:
+              blk += '\n            tvCardText.setPadding(dp(20), (resources.displayMetrics.heightPixels * 0.215f).toInt().coerceAtLeast(dp(155)), dp(20), dp(82))'
+          ca = ca[:m_if.start(1)] + blk + ca[m_if.end(1):]
+          m_w = re.search(r'if\s*\(\s*suppressTypingWatcher\s*\)\s*return[^\n]*', ca)
+          assert m_w, "suppressTypingWatcher guard not found"
+          inject = '\n                val _savedScrollY = textScroll.scrollY\n                textScroll.post { if (isTypingMode && etTyping.text.isNotEmpty()) textScroll.scrollTo(0, _savedScrollY) }'
+          ca = ca[:m_w.end()] + inject + ca[m_w.end():]
+          open(ca_path, "w", encoding="utf-8").write(ca)
+
+          # 5. 生成纯黑白四角星芒图标（自适应矢量 XML + 全套 4 倍超采样 PNG）
           res = "app/src/main/res"
           for d in ["drawable", "drawable-v24", "mipmap-anydpi-v26"]:
               os.makedirs(os.path.join(res, d), exist_ok=True)
@@ -34,7 +96,6 @@
               with open(p, "w", encoding="utf-8") as f:
                   f.write(content)
 
-          # 3. 生成全套 4 倍超采样抗锯齿 PNG 图标 (兼容所有启动器与旧版图标槽)
           def cubic(p0, p1, p2, p3, steps=48):
               pts = []
               for i in range(steps):
@@ -81,36 +142,7 @@
               render_icon(base_sz, 0.36, (0, 0, 0, 255), True).save(os.path.join(out_dir, "ic_launcher_round.png"))
               render_icon(fg_sz, 0.25, None, False).save(os.path.join(out_dir, "ic_launcher_foreground.png"))
 
-          print("4-point star icon generated successfully.")
-          EOF
-lyph_h={target_h})")
-
-          # 4b. Handle Vector Drawable XML launcher icons (if any)
-          xml_hits = glob.glob("app/src/main/res/**/ic_launcher*.xml", recursive=True)
-          for xp in xml_hits:
-              xs = open(xp, encoding="utf-8").read()
-              if "<vector" not in xs:
-                  continue
-              m_vw = re.search(r'android:viewportWidth="([\d.]+)"', xs)
-              vw = float(m_vw.group(1)) if m_vw else 108.0
-              s = vw / 108.0
-              a_path = (
-                  f"M{54*s:.2f},{31*s:.2f} L{73*s:.2f},{77*s:.2f} L{64.5*s:.2f},{77*s:.2f} "
-                  f"L{60.2*s:.2f},{66*s:.2f} L{47.8*s:.2f},{66*s:.2f} L{43.5*s:.2f},{77*s:.2f} "
-                  f"L{35*s:.2f},{77*s:.2f} Z "
-                  f"M{54*s:.2f},{44.5*s:.2f} L{58.8*s:.2f},{59*s:.2f} L{49.2*s:.2f},{59*s:.2f} Z"
-              )
-              paths = list(re.finditer(r'<path\b[^>]*/>', xs))
-              if paths:
-                  last_p = paths[-1]
-                  m_col = re.search(r'android:fillColor="([^"]+)"', last_p.group(0))
-                  col = m_col.group(1) if m_col else "#FFFFFF"
-                  new_tag = f'<path android:fillColor="{col}" android:fillType="evenOdd" android:pathData="{a_path}" />'
-                  xs = xs[:last_p.start()] + new_tag + xs[last_p.end():]
-                  open(xp, "w", encoding="utf-8").write(xs)
-                  print(f"Updated Vector icon: {xp} (fillColor={col}, vw={vw})")
-
-          print("All v4.2.9 patches applied successfully!")
+          print("All v4.2.11 patches and 4-point star icon applied successfully!")
           EOF
 
       - name: Set up JDK 17
