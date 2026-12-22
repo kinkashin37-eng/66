@@ -18,10 +18,11 @@ jobs:
             unzip -o KnowledgePlayer_Android_src.zip -d .
           fi
 
-      - name: Apply v4.2.8 patches
+      - name: Apply v4.2.9 patches
         run: |
+          python3 -c "import PIL" 2>/dev/null || pip install -q pillow
           python3 - << 'EOF'
-          import re
+          import os, glob, re
 
           def rep_once(s, old, new, label):
               assert s.count(old) == 1, f"[{label}] expected 1, found {s.count(old)}"
@@ -29,8 +30,8 @@ jobs:
 
           g_path = "app/build.gradle.kts"
           g = open(g_path, encoding="utf-8").read()
-          g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 120', g, count=1)
-          g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "4.2.8"', g, count=1)
+          g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 121', g, count=1)
+          g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "4.2.9"', g, count=1)
           open(g_path, "w", encoding="utf-8").write(g)
 
           pa_path = "app/src/main/java/com/knowledge/videoplayer/PlayerActivity.kt"
@@ -55,7 +56,6 @@ jobs:
 
           ca_path = "app/src/main/java/com/knowledge/videoplayer/CardStudyActivity.kt"
           ca = open(ca_path, encoding="utf-8").read()
-
           m_if = re.search(r'(textScroll\.isFillViewport\s*=\s*true[\s\S]*?)(\n\s*\}\s*else\s*\{)', ca)
           assert m_if, "isFillViewport block not found"
           blk = m_if.group(1)
@@ -66,14 +66,106 @@ jobs:
           if 'tvCardText.setPadding' not in blk:
               blk += '\n            tvCardText.setPadding(dp(20), (resources.displayMetrics.heightPixels * 0.215f).toInt().coerceAtLeast(dp(155)), dp(20), dp(82))'
           ca = ca[:m_if.start(1)] + blk + ca[m_if.end(1):]
-
           m_w = re.search(r'if\s*\(\s*suppressTypingWatcher\s*\)\s*return[^\n]*', ca)
           assert m_w, "suppressTypingWatcher guard not found"
           inject = '\n                val _savedScrollY = textScroll.scrollY\n                textScroll.post { if (isTypingMode && etTyping.text.isNotEmpty()) textScroll.scrollTo(0, _savedScrollY) }'
           ca = ca[:m_w.end()] + inject + ca[m_w.end():]
-
           open(ca_path, "w", encoding="utf-8").write(ca)
-          print("All v4.2.8 patches applied successfully!")
+
+          # 4. Replace app launcher icon glyph 'あ' -> 'A' preserving exact size & color
+          from PIL import Image, ImageDraw, ImageFont
+          font_cands = [
+              "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+              "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+              "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
+          ]
+          font_path = next((p for p in font_cands if os.path.exists(p)), None)
+
+          # 4a. Handle PNG launcher icons (mipmap-* / drawable-*)
+          png_hits = glob.glob("app/src/main/res/**/ic_launcher*.png", recursive=True)
+          for p in png_hits:
+              im = Image.open(p).convert("RGBA")
+              w, h = im.size
+              px = im.load()
+              # Find background color from inner corners (away from round mask)
+              bg = px[w // 2, max(2, h // 12)]
+              if bg[3] < 20:
+                  bg = (0, 0, 0, 0)
+              # Detect foreground glyph pixels (differ from bg and opaque)
+              fg_pixels = []
+              min_y, max_y = h, 0
+              for y in range(h):
+                  for x in range(w):
+                      r, g, b, a = px[x, y]
+                      if a > 128 and (abs(r - bg[0]) + abs(g - bg[1]) + abs(b - bg[2]) > 45 or (bg[3] < 20 and a > 180)):
+                          fg_pixels.append((r, g, b, a))
+                          if y < min_y: min_y = y
+                          if y > max_y: max_y = y
+              if fg_pixels:
+                  fg = (
+                      sum(c[0] for c in fg_pixels) // len(fg_pixels),
+                      sum(c[1] for c in fg_pixels) // len(fg_pixels),
+                      sum(c[2] for c in fg_pixels) // len(fg_pixels),
+                      255,
+                  )
+                  target_h = max(12, max_y - min_y)
+              else:
+                  fg = (255, 255, 255, 255)
+                  target_h = int(h * 0.48)
+              # Rebuild clean background preserving existing alpha mask (e.g. round/rounded-rect)
+              alpha_mask = im.split()[3]
+              out = Image.new("RGBA", (w, h), bg if bg[3] > 20 else (0, 0, 0, 0))
+              if bg[3] > 20:
+                  out.putalpha(alpha_mask)
+              draw = ImageDraw.Draw(out)
+              # Binary-search font size to match exact glyph height of 'あ'
+              lo, hi = 8, max(24, int(h * 1.2))
+              best_font = ImageFont.load_default()
+              if font_path:
+                  while lo <= hi:
+                      mid = (lo + hi) // 2
+                      fnt = ImageFont.truetype(font_path, mid)
+                      bb = draw.textbbox((0, 0), "A", font=fnt)
+                      gh = bb[3] - bb[1]
+                      if gh <= target_h:
+                          best_font = fnt
+                          lo = mid + 1
+                      else:
+                          hi = mid - 1
+              bb = draw.textbbox((0, 0), "A", font=best_font)
+              gw, gh = bb[2] - bb[0], bb[3] - bb[1]
+              tx = (w - gw) / 2 - bb[0]
+              ty = (h - gh) / 2 - bb[1]
+              draw.text((tx, ty), "A", font=best_font, fill=fg)
+              out.save(p)
+              print(f"Updated PNG icon: {p} (size={w}x{h}, bg={bg}, fg={fg}, glyph_h={target_h})")
+
+          # 4b. Handle Vector Drawable XML launcher icons (if any)
+          xml_hits = glob.glob("app/src/main/res/**/ic_launcher*.xml", recursive=True)
+          for xp in xml_hits:
+              xs = open(xp, encoding="utf-8").read()
+              if "<vector" not in xs:
+                  continue
+              m_vw = re.search(r'android:viewportWidth="([\d.]+)"', xs)
+              vw = float(m_vw.group(1)) if m_vw else 108.0
+              s = vw / 108.0
+              a_path = (
+                  f"M{54*s:.2f},{31*s:.2f} L{73*s:.2f},{77*s:.2f} L{64.5*s:.2f},{77*s:.2f} "
+                  f"L{60.2*s:.2f},{66*s:.2f} L{47.8*s:.2f},{66*s:.2f} L{43.5*s:.2f},{77*s:.2f} "
+                  f"L{35*s:.2f},{77*s:.2f} Z "
+                  f"M{54*s:.2f},{44.5*s:.2f} L{58.8*s:.2f},{59*s:.2f} L{49.2*s:.2f},{59*s:.2f} Z"
+              )
+              paths = list(re.finditer(r'<path\b[^>]*/>', xs))
+              if paths:
+                  last_p = paths[-1]
+                  m_col = re.search(r'android:fillColor="([^"]+)"', last_p.group(0))
+                  col = m_col.group(1) if m_col else "#FFFFFF"
+                  new_tag = f'<path android:fillColor="{col}" android:fillType="evenOdd" android:pathData="{a_path}" />'
+                  xs = xs[:last_p.start()] + new_tag + xs[last_p.end():]
+                  open(xp, "w", encoding="utf-8").write(xs)
+                  print(f"Updated Vector icon: {xp} (fillColor={col}, vw={vw})")
+
+          print("All v4.2.9 patches applied successfully!")
           EOF
 
       - name: Set up JDK 17
