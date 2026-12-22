@@ -175,6 +175,61 @@ jobs:
         with:
           name: KnowledgePlayer-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+= cubic(top, (cx, cy - k*r), (cx + k*r, cy), right)
+              pts += cubic(right, (cx + k*r, cy), (cx, cy + k*r), bottom)
+              pts += cubic(bottom, (cx, cy + k*r), (cx - k*r, cy), left)
+              pts += cubic(left, (cx - k*r, cy), (cx, cy - k*r), top)
+              return pts
+
+          def render_icon(size, r_ratio, bg_color, round_mask=False):
+              scale = 4
+              s = size * scale
+              img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+              draw = ImageDraw.Draw(img)
+              if bg_color is not None:
+                  if round_mask:
+                      draw.ellipse([0, 0, s - 1, s - 1], fill=bg_color)
+                  else:
+                      draw.rectangle([0, 0, s - 1, s - 1], fill=bg_color)
+              draw.polygon(star_points(s / 2.0, s / 2.0, s * r_ratio), fill=(255, 255, 255, 255))
+              return img.resize((size, size), Image.LANCZOS)
+
+          densities = {
+              "mipmap-mdpi": (48, 108),
+              "mipmap-hdpi": (72, 162),
+              "mipmap-xhdpi": (96, 216),
+              "mipmap-xxhdpi": (144, 324),
+              "mipmap-xxxhdpi": (192, 432),
+          }
+          for folder, (base_sz, fg_sz) in densities.items():
+              out_dir = os.path.join(res, folder)
+              os.makedirs(out_dir, exist_ok=True)
+              render_icon(base_sz, 0.37, (0, 0, 0, 255), False).save(os.path.join(out_dir, "ic_launcher.png"))
+              render_icon(base_sz, 0.36, (0, 0, 0, 255), True).save(os.path.join(out_dir, "ic_launcher_round.png"))
+              render_icon(fg_sz, 0.255, None, False).save(os.path.join(out_dir, "ic_launcher_foreground.png"))
+
+          print("All v4.2.12 patches and 4-point star icon applied successfully!")
+          EOF
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload KnowledgePlayer APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: KnowledgePlayer-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
           if round_mask:
                       draw.ellipse([0, 0, s - 1, s - 1], fill=bg_color)
                   else:
