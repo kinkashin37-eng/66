@@ -56,30 +56,25 @@ jobs:
           ca_path = "app/src/main/java/com/knowledge/videoplayer/CardStudyActivity.kt"
           ca = open(ca_path, encoding="utf-8").read()
 
-          m = re.search(r'tvCardText\.gravity\s*=\s*Gravity\.BOTTOM or Gravity\.START', ca)
-          assert m, "Gravity.BOTTOM not found in CardStudyActivity.kt"
-          ca = ca[:m.start()] + 'tvCardText.gravity = Gravity.TOP or Gravity.START' + ca[m.end():]
-          win_s = max(0, m.start() - 500)
-          win_e = min(len(ca), m.start() + 500)
-          win = ca[win_s:win_e]
-          win2, n_pad = re.subn(
-              r'tvCardText\.setPadding\(\s*dp\(20\)\s*,\s*[^,]+\s*,\s*dp\(20\)\s*,\s*([^)]+)\)',
-              r'tvCardText.setPadding(dp(20), (resources.displayMetrics.heightPixels * 0.215f).toInt().coerceAtLeast(dp(155)), dp(20), \1)',
-              win,
+          m_fn = re.search(r'private fun setTypingMode\b[\s\S]*?(?=\n    private fun |\n    override fun |\Z)', ca)
+          assert m_fn, "setTypingMode not found"
+          fn_body = m_fn.group(0)
+          fn_new, n_grav = re.subn(r'Gravity\.BOTTOM', 'Gravity.TOP', fn_body, count=1)
+          fn_new, n_pad = re.subn(
+              r'setPadding\(\s*dp\(20\)\s*,\s*[^,]+\s*,\s*dp\(20\)\s*,\s*dp\(82\)\s*\)',
+              'setPadding(dp(20), (resources.displayMetrics.heightPixels * 0.215f).toInt().coerceAtLeast(dp(155)), dp(20), dp(82))',
+              fn_new,
               count=1
           )
-          assert n_pad == 1, f"setPadding near Gravity.BOTTOM not found:\n{win}"
-          ca = ca[:win_s] + win2 + ca[win_e:]
+          assert n_grav == 1 and n_pad == 1, f"setTypingMode mismatch (grav={n_grav}, pad={n_pad}):\n{fn_body[:1200]}"
+          ca = ca[:m_fn.start()] + fn_new + ca[m_fn.end():]
 
-          idx_var = "curIdx" if "var curIdx" in ca else ("currentIndex" if "var currentIndex" in ca else None)
-          assert idx_var, "card index variable not found"
-          ca, n2 = re.subn(
-              r'(override fun afterTextChanged\(s: (?:android\.text\.)?Editable\?\)\s*\{)',
-              rf'\1\n                val _savedScrollY = textScroll.scrollY\n                val _savedCardIdx = {idx_var}\n                textScroll.post {{ if ({idx_var} == _savedCardIdx) textScroll.scrollTo(0, _savedScrollY) }}',
-              ca,
-              count=1
-          )
-          assert n2 == 1, "afterTextChanged not found in CardStudyActivity.kt"
+          m_idx = re.search(r'private var (curIdx|curCardIdx|currentIndex|currentIdx|cardIdx)\b', ca)
+          assert m_idx, "card index var not found"
+          idx_var = m_idx.group(1)
+          inject = f'\n                val _savedScrollY = textScroll.scrollY\n                val _savedCardIdx = {idx_var}\n                textScroll.post {{ if ({idx_var} == _savedCardIdx) textScroll.scrollTo(0, _savedScrollY) }}'
+          ca, n2 = re.subn(r'(override fun afterTextChanged\([^\)]*\)\s*\{|doAfterTextChanged\s*\{)', r'\1' + inject, ca, count=1)
+          assert n2 == 1, "TextWatcher not found in CardStudyActivity.kt"
           open(ca_path, "w", encoding="utf-8").write(ca)
           print("All v4.2.8 patches applied successfully!")
           EOF
