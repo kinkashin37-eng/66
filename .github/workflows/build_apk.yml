@@ -55,20 +55,31 @@ jobs:
 
           ca_path = "app/src/main/java/com/knowledge/videoplayer/CardStudyActivity.kt"
           ca = open(ca_path, encoding="utf-8").read()
-          ca, n1 = re.subn(
-              r'tvCardText\.gravity\s*=\s*Gravity\.BOTTOM or Gravity\.START\s*\n(\s*)tvCardText\.setPadding\(dp\(20\),\s*dp\(48\),\s*dp\(20\),\s*dp\(82\)\)',
-              r'val typingTopPad = (resources.displayMetrics.heightPixels * 0.215f).toInt().coerceAtLeast(dp(155))\n\1tvCardText.gravity = Gravity.TOP or Gravity.START\n\1tvCardText.setPadding(dp(20), typingTopPad, dp(20), dp(82))',
-              ca,
+
+          m = re.search(r'tvCardText\.gravity\s*=\s*Gravity\.BOTTOM or Gravity\.START', ca)
+          assert m, "Gravity.BOTTOM not found in CardStudyActivity.kt"
+          ca = ca[:m.start()] + 'tvCardText.gravity = Gravity.TOP or Gravity.START' + ca[m.end():]
+          win_s = max(0, m.start() - 500)
+          win_e = min(len(ca), m.start() + 500)
+          win = ca[win_s:win_e]
+          win2, n_pad = re.subn(
+              r'tvCardText\.setPadding\(\s*dp\(20\)\s*,\s*[^,]+\s*,\s*dp\(20\)\s*,\s*([^)]+)\)',
+              r'tvCardText.setPadding(dp(20), (resources.displayMetrics.heightPixels * 0.215f).toInt().coerceAtLeast(dp(155)), dp(20), \1)',
+              win,
               count=1
           )
-          assert n1 == 1, f"CardStudyActivity typing anchor not found (n1={n1})"
+          assert n_pad == 1, f"setPadding near Gravity.BOTTOM not found:\n{win}"
+          ca = ca[:win_s] + win2 + ca[win_e:]
+
+          idx_var = "curIdx" if "var curIdx" in ca else ("currentIndex" if "var currentIndex" in ca else None)
+          assert idx_var, "card index variable not found"
           ca, n2 = re.subn(
               r'(override fun afterTextChanged\(s: (?:android\.text\.)?Editable\?\)\s*\{)',
-              r'\1\n                val _savedScrollY = textScroll.scrollY\n                val _savedCardIdx = curIdx\n                textScroll.post { if (typingMode && curIdx == _savedCardIdx) textScroll.scrollTo(0, _savedScrollY) }',
+              rf'\1\n                val _savedScrollY = textScroll.scrollY\n                val _savedCardIdx = {idx_var}\n                textScroll.post {{ if ({idx_var} == _savedCardIdx) textScroll.scrollTo(0, _savedScrollY) }}',
               ca,
               count=1
           )
-          assert n2 == 1, f"CardStudyActivity afterTextChanged anchor not found (n2={n2})"
+          assert n2 == 1, "afterTextChanged not found in CardStudyActivity.kt"
           open(ca_path, "w", encoding="utf-8").write(ca)
           print("All v4.2.8 patches applied successfully!")
           EOF
