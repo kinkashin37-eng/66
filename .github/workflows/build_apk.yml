@@ -19,7 +19,7 @@ jobs:
             unzip -o KnowledgePlayer_Android_src.zip -d .
           fi
 
-      - name: Apply v4.2.14 patches and Gemini-ratio black star icon
+      - name: Apply v4.2.15 patches and Gemini-ratio black star icon
         run: |
           python3 -c "import PIL" 2>/dev/null || pip install -q pillow
           python3 - << 'EOF'
@@ -32,8 +32,8 @@ jobs:
 
           g_path = "app/build.gradle.kts"
           g = open(g_path, encoding="utf-8").read()
-          g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 126', g, count=1)
-          g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "4.2.14"', g, count=1)
+          g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 127', g, count=1)
+          g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "4.2.15"', g, count=1)
           open(g_path, "w", encoding="utf-8").write(g)
 
           pa_path = "app/src/main/java/com/knowledge/videoplayer/PlayerActivity.kt"
@@ -47,6 +47,13 @@ jobs:
           old_ex = '        btnExplain.setTextColor(Color.parseColor(if (showExplain) "#10A37F" else exOffFg))\n        btnExplain.background = GradientDrawable().apply {\n            shape = GradientDrawable.OVAL\n            setColor(Color.TRANSPARENT)\n            setStroke(dp(1), Color.parseColor(if (showExplain) "#EE10A37F" else exOffStroke))\n        }'
           new_ex = '        btnExplain.setTextColor(Color.parseColor(exOffFg))\n        btnExplain.background = GradientDrawable().apply {\n            shape = GradientDrawable.OVAL\n            setColor(Color.TRANSPARENT)\n            setStroke(dp(1), Color.parseColor(exOffStroke))\n        }'
           pa = rep_once(pa, old_ex, new_ex, "pa_explain_no_glow")
+          pa_new = re.sub(r'(btnExplain\s*=\s*makeSideBtn\(\s*)"解"', r'\1""', pa)
+          if pa_new == pa:
+              pa_new = re.sub(r'(makeSideBtn\(\s*)"解"', r'\1""', pa, count=1)
+          if pa_new == pa:
+              pa_new = re.sub(r'(btnExplain\s*=\s*TextView[\s\S]{0,160}?text\s*=\s*)"解"', r'\1""', pa, count=1)
+          assert pa_new != pa, "[pa_explain_no_text] failed to find btnExplain label"
+          pa = re.sub(r'btnExplain\.text\s*=\s*"解"', 'btnExplain.text = ""', pa_new)
           open(pa_path, "w", encoding="utf-8").write(pa)
 
           ma_path = "app/src/main/java/com/knowledge/videoplayer/MainActivity.kt"
@@ -163,7 +170,7 @@ jobs:
               render_icon(base_sz, 1.45, (255, 255, 255, 255), True).save(os.path.join(out_dir, "ic_launcher_round.png"))
               render_icon(fg_sz, 1.00, None, False).save(os.path.join(out_dir, "ic_launcher_foreground.png"))
 
-          print("All v4.2.14 patches and Gemini-ratio black star icon applied successfully!")
+          print("All v4.2.15 patches applied successfully!")
           EOF
 
       - name: Set up JDK 17
