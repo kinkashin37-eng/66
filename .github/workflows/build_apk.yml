@@ -19,7 +19,7 @@ jobs:
             unzip -o KnowledgePlayer_Android_src.zip -d .
           fi
 
-      - name: Apply v4.2.12 patches and 4-point star icon
+      - name: Apply v4.2.13 patches and white-bg black star icon
         run: |
           python3 -c "import PIL" 2>/dev/null || pip install -q pillow
           python3 - << 'EOF'
@@ -32,8 +32,8 @@ jobs:
 
           g_path = "app/build.gradle.kts"
           g = open(g_path, encoding="utf-8").read()
-          g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 124', g, count=1)
-          g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "4.2.12"', g, count=1)
+          g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 125', g, count=1)
+          g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "4.2.13"', g, count=1)
           open(g_path, "w", encoding="utf-8").write(g)
 
           pa_path = "app/src/main/java/com/knowledge/videoplayer/PlayerActivity.kt"
@@ -89,8 +89,8 @@ jobs:
           for d in ["drawable", "drawable-v24", "mipmap-anydpi-v26"]:
               os.makedirs(os.path.join(res, d), exist_ok=True)
 
-          bg_xml = '<?xml version="1.0" encoding="utf-8"?>\n<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">\n    <path android:fillColor="#000000" android:pathData="M0,0h108v108h-108z"/>\n</vector>\n'
-          fg_xml = '<?xml version="1.0" encoding="utf-8"?>\n<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">\n    <path android:fillColor="#FFFFFF" android:pathData="M54,26.5 C54,43.55 64.45,54 81.5,54 C64.45,54 54,64.45 54,81.5 C54,64.45 43.55,54 26.5,54 C43.55,54 54,43.55 54,26.5 Z"/>\n</vector>\n'
+          bg_xml = '<?xml version="1.0" encoding="utf-8"?>\n<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">\n    <path android:fillColor="#FFFFFF" android:pathData="M0,0h108v108h-108z"/>\n</vector>\n'
+          fg_xml = '<?xml version="1.0" encoding="utf-8"?>\n<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">\n    <path android:fillColor="#000000" android:pathData="M54,29.5 C54,43.03 64.97,54 78.5,54 C64.97,54 54,64.97 54,78.5 C54,64.97 43.03,54 29.5,54 C43.03,54 54,43.03 54,29.5 Z"/>\n</vector>\n'
           anydpi_xml = '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@drawable/ic_launcher_background"/>\n    <foreground android:drawable="@drawable/ic_launcher_foreground"/>\n    <monochrome android:drawable="@drawable/ic_launcher_foreground"/>\n</adaptive-icon>\n'
 
           for p, content in [
@@ -113,7 +113,7 @@ jobs:
                   pts.append((x, y))
               return pts
 
-          def star_points(cx, cy, r, k=0.38):
+          def star_points(cx, cy, r, k=0.4477):
               top, right, bottom, left = (cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy)
               pts = []
               pts += cubic(top, (cx, cy - k*r), (cx + k*r, cy), right)
@@ -132,7 +132,7 @@ jobs:
                       draw.ellipse([0, 0, s - 1, s - 1], fill=bg_color)
                   else:
                       draw.rectangle([0, 0, s - 1, s - 1], fill=bg_color)
-              draw.polygon(star_points(s / 2.0, s / 2.0, s * r_ratio), fill=(255, 255, 255, 255))
+              draw.polygon(star_points(s / 2.0, s / 2.0, s * r_ratio), fill=(0, 0, 0, 255))
               return img.resize((size, size), Image.LANCZOS)
 
           densities = {
@@ -145,11 +145,11 @@ jobs:
           for folder, (base_sz, fg_sz) in densities.items():
               out_dir = os.path.join(res, folder)
               os.makedirs(out_dir, exist_ok=True)
-              render_icon(base_sz, 0.37, (0, 0, 0, 255), False).save(os.path.join(out_dir, "ic_launcher.png"))
-              render_icon(base_sz, 0.36, (0, 0, 0, 255), True).save(os.path.join(out_dir, "ic_launcher_round.png"))
-              render_icon(fg_sz, 0.255, None, False).save(os.path.join(out_dir, "ic_launcher_foreground.png"))
+              render_icon(base_sz, 0.34, (255, 255, 255, 255), False).save(os.path.join(out_dir, "ic_launcher.png"))
+              render_icon(base_sz, 0.33, (255, 255, 255, 255), True).save(os.path.join(out_dir, "ic_launcher_round.png"))
+              render_icon(fg_sz, 0.227, None, False).save(os.path.join(out_dir, "ic_launcher_foreground.png"))
 
-          print("All v4.2.12 patches and 4-point star icon applied successfully!")
+          print("All v4.2.13 patches and white-bg black star icon applied successfully!")
           EOF
 
       - name: Set up JDK 17
