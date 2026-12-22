@@ -18,6 +18,147 @@ jobs:
             unzip -o KnowledgePlayer_Android_src.zip -d .
           fi
 
+      - name: Apply v4.2.8 patches
+        run: |
+          python3 - << 'EOF'
+          import re
+
+          def rep_once(s, old, new, label):
+              assert s.count(old) == 1, f"[{label}] expected 1, found {s.count(old)}"
+              return s.replace(old, new, 1)
+
+          # 0. Version bump 4.2.7 (119) -> 4.2.8 (120)
+          g_path = "app/build.gradle.kts"
+          g = open(g_path, encoding="utf-8").read()
+          g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 120', g, count=1)
+          g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "4.2.8"', g, count=1)
+          open(g_path, "w", encoding="utf-8").write(g)
+
+          # 1. PlayerActivity.kt:
+          #    - 次 button uses circular border (makeSideBtn)
+          #    - 解 button stays non-glowing on click & stays permanently visible when sidebars auto-hide
+          pa_path = "app/src/main/java/com/knowledge/videoplayer/PlayerActivity.kt"
+          pa = open(pa_path, encoding="utf-8").read()
+
+          pa = rep_once(
+              pa,
+              "    private lateinit var btnSubMode: TextView",
+              "    private lateinit var btnSubMode: TextView\n    private lateinit var leftTopStack: LinearLayout\n    private lateinit var btnGptG: TextView",
+              "pa_fields"
+          )
+
+          pa = rep_once(
+              pa,
+              "        leftMarginView.visibility = vis\n        seekProgress.visibility = vis",
+              "        val inv = if (visible) View.VISIBLE else View.INVISIBLE\n        leftMarginView.visibility = View.VISIBLE\n        if (::leftTopStack.isInitialized) leftTopStack.visibility = inv\n        if (::btnSubMode.isInitialized) btnSubMode.visibility = inv\n        if (::btnGptG.isInitialized) btnGptG.visibility = inv\n        if (::btnExplain.isInitialized) btnExplain.visibility = View.VISIBLE\n        seekProgress.visibility = vis",
+              "pa_keep_explain_visible"
+          )
+
+          pa = rep_once(
+              pa,
+              "        val leftTopStack = LinearLayout(this).apply {",
+              "        leftTopStack = LinearLayout(this).apply {",
+              "pa_leftTopStack_field"
+          )
+
+          pa = rep_once(
+              pa,
+              '''        btnNextVideo = TextView(this).apply {
+            text = "次"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            background = null
+            layoutParams = LinearLayout.LayoutParams(dp(sideBtnSizeDp), dp(sideBtnSizeDp))''',
+              '        btnNextVideo = makeSideBtn("次", "#00000000", sideBtnSizeDp).apply {',
+              "pa_next_circle"
+          )
+
+          pa = rep_once(
+              pa,
+              '        val btnGptG = makeSideBtn("G", "#00000000", sideBtnSizeDp).apply {',
+              '        btnGptG = makeSideBtn("G", "#00000000", sideBtnSizeDp).apply {',
+              "pa_gpt_field"
+          )
+
+          pa = rep_once(
+              pa,
+              '''        btnExplain.setTextColor(Color.parseColor(if (showExplain) "#10A37F" else exOffFg))
+        btnExplain.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.TRANSPARENT)
+            setStroke(dp(1), Color.parseColor(if (showExplain) "#EE10A37F" else exOffStroke))
+        }''',
+              '''        btnExplain.setTextColor(Color.parseColor(exOffFg))
+        btnExplain.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.TRANSPARENT)
+            setStroke(dp(1), Color.parseColor(exOffStroke))
+        }''',
+              "pa_explain_no_glow"
+          )
+          open(pa_path, "w", encoding="utf-8").write(pa)
+
+          # 2. MainActivity.kt: Add "+ 動画を追加" button to Video tab (matching Card tab)
+          ma_path = "app/src/main/java/com/knowledge/videoplayer/MainActivity.kt"
+          ma = open(ma_path, encoding="utf-8").read()
+          vid_anchor = '''        val allSubVideos = AppStore.getVideos(this).filter { it.subjectId == curSub.id }
+        val videos = if (searchQuery.isEmpty()) allSubVideos else allSubVideos.filter { it.title.contains(searchQuery, ignoreCase = true) }
+
+
+
+        if (videos.isEmpty()) {'''
+          vid_insert = '''        val allSubVideos = AppStore.getVideos(this).filter { it.subjectId == curSub.id }
+        val videos = if (searchQuery.isEmpty()) allSubVideos else allSubVideos.filter { it.title.contains(searchQuery, ignoreCase = true) }
+
+        val addVideoBtn = makeActionButton("+ 動画を追加", primary = false) {
+            val opts = arrayOf("動画・字幕ファイルを選択", "フォルダを一括追加")
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("「${curSub.name}」に追加")
+                .setItems(opts) { _, which ->
+                    if (which == 0) pickFilesLauncher.launch(arrayOf("*/*"))
+                    else pickFolderLauncher.launch(null)
+                }
+                .show()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(44)
+            ).apply { bottomMargin = dp(14) }
+        }
+        contentContainer.addView(addVideoBtn)
+
+        if (videos.isEmpty()) {'''
+          ma = rep_once(ma, vid_anchor, vid_insert, "ma_video_import_btn")
+          open(ma_path, "w", encoding="utf-8").write(ma)
+
+          # 3. CardStudyActivity.kt:
+          #    - Typing subtitle first line fixed 1 character higher (~21.5% below status bar, ~26% from screen top)
+          #    - Preserve manual textScroll position while typing on the same card
+          ca_path = "app/src/main/java/com/knowledge/videoplayer/CardStudyActivity.kt"
+          ca = open(ca_path, encoding="utf-8").read()
+
+          ca, n1 = re.subn(
+              r'tvCardText\.gravity\s*=\s*Gravity\.BOTTOM or Gravity\.START\s*\n(\s*)tvCardText\.setPadding\(dp\(20\),\s*dp\(48\),\s*dp\(20\),\s*dp\(82\)\)',
+              r'val typingTopPad = (resources.displayMetrics.heightPixels * 0.215f).toInt().coerceAtLeast(dp(155))\n\1tvCardText.gravity = Gravity.TOP or Gravity.START\n\1tvCardText.setPadding(dp(20), typingTopPad, dp(20), dp(82))',
+              ca,
+              count=1
+          )
+          assert n1 == 1, f"CardStudyActivity typing gravity/padding anchor not found (n1={n1})"
+
+          # Preserve textScroll.scrollY when typing updates tvCardText on the same card
+          ca, n2 = re.subn(
+              r'(override fun afterTextChanged\(s: android\.text\.Editable\?\)\s*\{|override fun afterTextChanged\(s: Editable\?\)\s*\{)',
+              r'\1\n                val _savedScrollY = textScroll.scrollY\n                val _savedCardIdx = curIdx\n                textScroll.post { if (typingMode && curIdx == _savedCardIdx) textScroll.scrollTo(0, _savedScrollY) }',
+              ca,
+              count=1
+          )
+          assert n2 == 1, f"CardStudyActivity afterTextChanged anchor not found (n2={n2})"
+
+          open(ca_path, "w", encoding="utf-8").write(ca)
+          print("All v4.2.8 patches applied successfully!")
+          EOF
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
