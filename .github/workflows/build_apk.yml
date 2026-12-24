@@ -634,6 +634,200 @@ jobs:
               'text = "ペンの太さ：${curWidthDp} dp"',
               'text = "ペンの太さ：${curWidthDp} / 5"', "c12")
             s = rep(s,
+              '            mrue)\n'
+              '                            startActivity(i)', "ma2")
+            return s
+          rw(os.path.join(src, "MainActivity.kt"), p_main)
+
+          # 5. PlayerActivity.kt (star btnExplain + circle btnNextVideo)
+          def p_player(s):
+            s = rep(s,
+              '    private lateinit var btnSubMode: TextView\n',
+              '    private lateinit var btnSubMode: TextView\n'
+              '    private lateinit var leftTopStack: LinearLayout\n'
+              '    private lateinit var btnGptG: TextView\n', "p1")
+            s = rep(s,
+              '        leftMarginView.visibility = vis\n'
+              '        seekProgress.visibility = vis',
+              '        val inv = if (visible) View.VISIBLE'
+              ' else View.INVISIBLE\n'
+              '        leftMarginView.visibility = View.VISIBLE\n'
+              '        if (::leftTopStack.isInitialized)'
+              ' leftTopStack.visibility = inv\n'
+              '        if (::btnSubMode.isInitialized)'
+              ' btnSubMode.visibility = inv\n'
+              '        if (::btnGptG.isInitialized)'
+              ' btnGptG.visibility = inv\n'
+              '        if (::btnExplain.isInitialized)'
+              ' btnExplain.visibility = View.VISIBLE\n'
+              '        seekProgress.visibility = vis', "p2")
+            s = rep(s,
+              '        val leftTopStack = LinearLayout(this).apply {',
+              '        leftTopStack = LinearLayout(this).apply {', "p3")
+            s = rep(s,
+              '        btnNextVideo = TextView(this).apply {\n'
+              '            text = "次"\n'
+              '            gravity = Gravity.CENTER\n'
+              '            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n'
+              '            typeface = Typeface.create('
+              '"sans-serif-medium", Typeface.BOLD)\n'
+              '            background = null\n'
+              '            layoutParams = LinearLayout.LayoutParams('
+              'dp(sideBtnSizeDp), dp(sideBtnSizeDp))',
+              '        btnNextVideo = makeSideBtn('
+              '"次", "#00000000", sideBtnSizeDp).apply {', "p4")
+            s = rep(s,
+              'btnExplain = makeSideBtn("解", "#00000000", sideBtnSizeDp)',
+              'btnExplain = makeSideBtn("", "#00000000", sideBtnSizeDp)', "p5")
+            s = rep(s,
+              'val btnGptG = makeSideBtn("G", "#00000000", sideBtnSizeDp)',
+              'btnGptG = makeSideBtn("G", "#00000000", sideBtnSizeDp)', "p6")
+            sb = (
+              '        btnExplain.text = ""\n'
+              '        btnExplain.background = '
+              'android.graphics.drawable.LayerDrawable(arrayOf('
+              'getDrawable(R.drawable.ic_explain_star_outline)!!)).apply {\n'
+              '            setLayerGravity(0, Gravity.CENTER)\n'
+              '            setLayerSize(0, dp(22), dp(22))\n'
+              '        }\n'
+            )
+            s = rep(s, '        leftBottomStack.addView(btnGptG)\n',
+              '        leftBottomStack.addView(btnGptG)\n' + sb, "p7")
+            oe = (
+              '        btnExplain.setTextColor(Color.parseColor('
+              'if (showExplain) "#10A37F" else exOffFg))\n'
+              '        btnExplain.background = GradientDrawable().apply {\n'
+              '            shape = GradientDrawable.OVAL\n'
+              '            setColor(Color.TRANSPARENT)\n'
+              '            setStroke(dp(1), Color.parseColor('
+              'if (showExplain) "#EE10A37F" else exOffStroke))\n'
+              '        }\n'
+            )
+            return rep(s, oe, sb, "p8")
+          rw(os.path.join(src, "PlayerActivity.kt"), p_player)
+
+          # 6. CardStudyActivity.kt
+          def p_card(s):
+            s = rep(s,
+              '    private lateinit var btnIndex: TextView\n'
+              '    private lateinit var btnGear: TextView\n'
+              '    private lateinit var btnDoublePlay: TextView\n',
+              '    private lateinit var btnGear: TextView\n'
+              '    private var isBookmarkOnlyMode = false\n'
+              '    private var bookmarkPlaylist: '
+              'MutableList<Pair<String, Int>> = mutableListOf()\n'
+              '    private var bookmarkPlaylistPos = 0\n', "c1")
+            oi = (
+              '        cardIdx = if (startOverride >= 0) {\n'
+              '            startOverride.coerceIn(0, subs.size - 1)\n'
+              '        } else {\n'
+              '            v.lastCardIndex.coerceIn(0, subs.size - 1)\n'
+              '        }'
+            )
+            ni = (
+              oi + '\n'
+              '        isBookmarkOnlyMode = intent.getBooleanExtra('
+              '"bookmark_only_mode", false)\n'
+              '        if (isBookmarkOnlyMode) {\n'
+              '            rebuildBookmarkPlaylist(v.id, cardIdx)\n'
+              '            if (bookmarkPlaylist.isEmpty()) '
+              'isBookmarkOnlyMode = false\n'
+              '            else if (bookmarkPlaylist[bookmarkPlaylistPos]'
+              '.first == v.id) {\n'
+              '                cardIdx = bookmarkPlaylist[bookmarkPlaylistPos]'
+              '.second.coerceIn(0, (subs.size - 1).coerceAtLeast(0))\n'
+              '            }\n'
+              '        }'
+            )
+            s = rep(s, oi, ni, "c2")
+            ia = s.index('        btnIndex = makePill("目次"')
+            ib = s.index('        tvCounterPill = TextView(this).apply {')
+            s = s[:ia] + (
+              '        btnGear = makePill("⚙", minWidthDp = 28, '
+              'textSp = 13.5f).apply {\n'
+              '            setOnClickListener { showGearSettingsDialog() }\n'
+              '        }\n'
+            ) + s[ib:]
+            s = rep(s,
+              '        leftGroup.addView(btnIndex)\n'
+              '        leftGroup.addView(btnGear)\n'
+              '        leftGroup.addView(btnDoublePlay)\n',
+              '        leftGroup.addView(btnGear)\n', "c3")
+            s = rep(s,
+              '        cfg(btnIndex, if (land) 40 else 32, txtSp)\n'
+              '        cfg(btnGear, if (land) 34 else 27, iconSp)\n'
+              '        cfg(btnDoublePlay, if (land) 34 else 28, '
+              'if (land) 12f else 10.5f, isLast = true)\n',
+              '        cfg(btnGear, if (land) 34 else 27, '
+              'iconSp, isLast = true)\n', "c4")
+            s = rep(s,
+              '                    if (suppressTypingWatcher) return\n'
+              '                    val txt = s?.toString() ?: ""',
+              '                    if (suppressTypingWatcher) return\n'
+              '                    val _savedScrollY = textScroll.scrollY\n'
+              '                    textScroll.post { if (isTypingMode && '
+              'etTyping.text.isNotEmpty()) '
+              'textScroll.scrollTo(0, _savedScrollY) }\n'
+              '                    val txt = s?.toString() ?: ""', "c5")
+            s = rep(s,
+              '            tvCardText.gravity = '
+              'Gravity.BOTTOM or Gravity.START\n'
+              '            tvCardText.setPadding('
+              'dp(20), dp(48), dp(20), dp(82))',
+              '            tvCardText.gravity = '
+              'Gravity.TOP or Gravity.START\n'
+              '            tvCardText.setPadding(dp(20), ('
+              'resources.displayMetrics.heightPixels * 0.215f).toInt()'
+              '.coerceAtLeast(dp(155)), dp(20), dp(82))', "c6")
+            s = rep(s,
+              'val lv = cardFontDarkness.coerceIn(0, 10)',
+              'val lv = cardFontDarkness.coerceIn(1, 5)', "c7")
+            s = rep(s,
+              'text = "文字の太さ（粗細）：$cardFontDarkness / 10"',
+              'text = "文字の太さ（粗細）：$cardFontDarkness / 5"', "c8")
+            s = rep(s,
+              '            max = 10\n'
+              '            progress = cardFontDarkness.coerceIn(0, 10)',
+              '            max = 4\n'
+              '            progress = (cardFontDarkness - 1).coerceIn(0, 4)',
+              "c9")
+            s = rep(s,
+              '                        cardFontDarkness = p\n'
+              '                        tvDarkLabel.text = '
+              '"文字の太さ（粗細）：$cardFontDarkness / 10"',
+              '                        cardFontDarkness = p + 1\n'
+              '                        tvDarkLabel.text = '
+              '"文字の太さ（粗細）：$cardFontDarkness / 5"', "c10")
+            db = (
+              '        box.addView(btnAutoToggle)\n\n'
+              '        val btnDoubleToggle = TextView(this).apply {\n'
+              '            text = if (cardDoublePlay) '
+              '"再生回数：×2" else "再生回数：×1"\n'
+              '            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)\n'
+              '            gravity = Gravity.CENTER\n'
+              '            setPadding(dp(12), dp(11), dp(12), dp(11))\n'
+              '            styleGearToggle(this, cardDoublePlay)\n'
+              '            layoutParams = LinearLayout.LayoutParams('
+              'LinearLayout.LayoutParams.MATCH_PARENT, '
+              'LinearLayout.LayoutParams.WRAP_CONTENT)'
+              '.apply { topMargin = dp(8) }\n'
+              '            setOnClickListener {\n'
+              '                cardDoublePlay = !cardDoublePlay\n'
+              '                currentCardRepeatCount = 0\n'
+              '                AppStore.setCardDoublePlay('
+              'this@CardStudyActivity, cardDoublePlay)\n'
+              '                text = if (cardDoublePlay) '
+              '"再生回数：×2" else "再生回数：×1"\n'
+              '                styleGearToggle(this, cardDoublePlay)\n'
+              '            }\n'
+              '        }\n'
+              '        box.addView(btnDoubleToggle)\n'
+            )
+            s = rep(s, '        box.addView(btnAutoToggle)\n', db, "c11")
+            s = rep(s,
+              'text = "ペンの太さ：${curWidthDp} dp"',
+              'text = "ペンの太さ：${curWidthDp} / 5"', "c12")
+            s = rep(s,
               '            me = '                val midMs = ((entry.startMs + entry.endMs) / 2L).coerceAtLeast(entry.startMs)\n                val raw = frameRetriever?.getFrameAtTime(midMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)'
           new_frame = '                val ratioPct = if (isAnimeGroup) 55L else 75L\n                val targetMs = (entry.startMs + ((entry.endMs - entry.startMs).coerceAtLeast(0L) * ratioPct / 100L)).coerceAtLeast(entry.startMs)\n                val raw = frameRetriever?.getFrameAtTime(targetMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST) ?: frameRetriever?.getFrameAtTime(targetMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)'
           ca = rep_once(ca, old_frame, new_frame, "ca_exact_frame")
