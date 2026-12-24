@@ -13,7 +13,13 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Auto-unzip source package
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Unzip source if needed
         run: |
           if [ -f "KnowledgePlayer_Android_src.zip" ]; then
             unzip -o KnowledgePlayer_Android_src.zip -d .
@@ -22,84 +28,419 @@ jobs:
       - name: Apply v4.2.21 patches
         run: |
           python3 -c "import PIL" 2>/dev/null || pip install -q pillow
-          python3 - << 'EOF'
-          import os, glob, re
+          python3 - << 'PYEOF'
+          import os, re, glob
           from PIL import Image, ImageDraw
 
-          def rep_once(s, old, new, label):
-              assert s.count(old) == 1, f"[{label}] expected 1, found {s.count(old)}"
-              return s.replace(old, new, 1)
+          root = (
+            "KnowledgePlayer_Android"
+            if os.path.isdir("KnowledgePlayer_Android/app") else "."
+          )
+          res = os.path.join(root, "app/src/main/res")
+          src = os.path.join(
+            root, "app/src/main/java/com/knowledge/videoplayer"
+          )
 
-          g_path = "app/build.gradle.kts"
-          g = open(g_path, encoding="utf-8").read()
-          g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 133', g, count=1)
-          g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "4.2.21"', g, count=1)
-          open(g_path, "w", encoding="utf-8").write(g)
+          def rw(p, fn):
+            with open(p, "r", encoding="utf-8") as f:
+              s = f.read()
+            with open(p, "w", encoding="utf-8") as f:
+              f.write(fn(s))
 
-          mo_path = "app/src/main/java/com/knowledge/videoplayer/Models.kt"
-          mo = open(mo_path, encoding="utf-8").read()
-          mo = rep_once(mo, 'ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("card_font_darkness_v2", 1).coerceIn(0, 10)', 'ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("card_font_darkness_v3", 1).coerceIn(1, 5)', "mo_dark_get")
-          mo = rep_once(mo, 'ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("card_font_darkness_v2", level.coerceIn(0, 10)).apply()', 'ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("card_font_darkness_v3", level.coerceIn(1, 5)).apply()', "mo_dark_set")
-          mo = rep_once(mo, 'ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("wb_width_dp", 3).coerceIn(1, 12)', 'ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("wb_width_dp_v2", 2).coerceIn(1, 5)', "mo_wb_get")
-          mo = rep_once(mo, 'ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("wb_width_dp", dpVal.coerceIn(1, 12)).apply()', 'ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("wb_width_dp_v2", dpVal.coerceIn(1, 5)).apply()', "mo_wb_set")
-          mo = rep_once(mo, '.putInt("card_font_darkness_v2", 1)', '.putInt("card_font_darkness_v3", 1)\n            .putInt("wb_width_dp_v2", 2)', "mo_reset")
-          open(mo_path, "w", encoding="utf-8").write(mo)
+          def rep(s, old, new, k=""):
+            assert old in s, f"Missing: {k}"
+            return s.replace(old, new, 1)
 
-          pa_path = "app/src/main/java/com/knowledge/videoplayer/PlayerActivity.kt"
-          pa = open(pa_path, encoding="utf-8").read()
-          pa = rep_once(pa, "    private lateinit var btnSubMode: TextView", "    private lateinit var btnSubMode: TextView\n    private lateinit var leftTopStack: LinearLayout\n    private lateinit var btnGptG: TextView", "pa_fields")
-          pa = rep_once(pa, "        leftMarginView.visibility = vis\n        seekProgress.visibility = vis", "        val inv = if (visible) View.VISIBLE else View.INVISIBLE\n        leftMarginView.visibility = View.VISIBLE\n        if (::leftTopStack.isInitialized) leftTopStack.visibility = inv\n        if (::btnSubMode.isInitialized) btnSubMode.visibility = inv\n        if (::btnGptG.isInitialized) btnGptG.visibility = inv\n        if (::btnExplain.isInitialized) btnExplain.visibility = View.VISIBLE\n        seekProgress.visibility = vis", "pa_keep_explain")
-          pa = rep_once(pa, "        val leftTopStack = LinearLayout(this).apply {", "        leftTopStack = LinearLayout(this).apply {", "pa_leftTopStack")
-          old_next = '        btnNextVideo = TextView(this).apply {\n            text = "次"\n            gravity = Gravity.CENTER\n            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)\n            background = null\n            layoutParams = LinearLayout.LayoutParams(dp(sideBtnSizeDp), dp(sideBtnSizeDp))'
-          pa = rep_once(pa, old_next, '        btnNextVideo = makeSideBtn("次", "#00000000", sideBtnSizeDp).apply {', "pa_next_circle")
-          pa = rep_once(pa, '        val btnGptG = makeSideBtn("G", "#00000000", sideBtnSizeDp).apply {', '        btnGptG = makeSideBtn("G", "#00000000", sideBtnSizeDp).apply {', "pa_gpt_field")
-          old_ex = '        btnExplain.setTextColor(Color.parseColor(if (showExplain) "#10A37F" else exOffFg))\n        btnExplain.background = GradientDrawable().apply {\n            shape = GradientDrawable.OVAL\n            setColor(Color.TRANSPARENT)\n            setStroke(dp(1), Color.parseColor(if (showExplain) "#EE10A37F" else exOffStroke))\n        }'
-          star_bg_expr = 'android.graphics.drawable.LayerDrawable(arrayOf(getDrawable(R.drawable.ic_explain_star_outline)!!)).apply { setLayerGravity(0, Gravity.CENTER); setLayerSize(0, dp(22), dp(22)) }'
-          new_ex = '        btnExplain.text = ""\n        btnExplain.background = ' + star_bg_expr
-          pa = rep_once(pa, old_ex, new_ex, "pa_explain_outline_star")
-          pa_new = re.sub(r'(btnExplain\s*=\s*makeSideBtn\(\s*)"解"', r'\1""', pa)
-          if pa_new == pa:
-              pa_new = re.sub(r'(makeSideBtn\(\s*)"解"', r'\1""', pa, count=1)
-          if pa_new == pa:
-              pa_new = re.sub(r'(btnExplain\s*=\s*TextView[\s\S]{0,160}?text\s*=\s*)"解"', r'\1""', pa, count=1)
-          assert pa_new != pa, "[pa_explain_no_text] failed to find btnExplain label"
-          pa = re.sub(r'btnExplain\.text\s*=\s*"解"', 'btnExplain.text = ""', pa_new)
-          m_gpt_add = re.search(r'[^\n]*addView\(\s*btnGptG\b[^\n]*\)', pa)
-          assert m_gpt_add, "[pa_init_explain_star] addView(btnGptG) not found"
-          pa = pa[:m_gpt_add.end()] + '\n        btnExplain.text = ""\n        btnExplain.background = ' + star_bg_expr + pa[m_gpt_add.end():]
-          open(pa_path, "w", encoding="utf-8").write(pa)
+          # 1. Version 4.2.21 (133)
+          rw(os.path.join(root, "app/build.gradle.kts"), lambda s: re.sub(
+            r'versionName\s*=\s*"[^"]+"', 'versionName = "4.2.21"',
+            re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 133', s)
+          ))
 
-          ma_path = "app/src/main/java/com/knowledge/videoplayer/MainActivity.kt"
-          ma = open(ma_path, encoding="utf-8").read()
-          vid_anchor = '        val allSubVideos = AppStore.getVideos(this).filter { it.subjectId == curSub.id }\n        val videos = if (searchQuery.isEmpty()) allSubVideos else allSubVideos.filter { it.title.contains(searchQuery, ignoreCase = true) }\n\n\n\n        if (videos.isEmpty()) {'
-          vid_insert = '        val allSubVideos = AppStore.getVideos(this).filter { it.subjectId == curSub.id }\n        val videos = if (searchQuery.isEmpty()) allSubVideos else allSubVideos.filter { it.title.contains(searchQuery, ignoreCase = true) }\n\n        val addVideoBtn = makeActionButton("+ 動画を追加", primary = false) {\n            val opts = arrayOf("動画・字幕ファイルを選択", "フォルダを一括追加")\n            AlertDialog.Builder(this@MainActivity)\n                .setTitle("「${curSub.name}」に追加")\n                .setItems(opts) { _, which ->\n                    if (which == 0) pickFilesLauncher.launch(arrayOf("*/*"))\n                    else pickFolderLauncher.launch(null)\n                }\n                .show()\n        }.apply {\n            layoutParams = LinearLayout.LayoutParams(\n                LinearLayout.LayoutParams.MATCH_PARENT,\n                dp(44)\n            ).apply { bottomMargin = dp(14) }\n        }\n        contentContainer.addView(addVideoBtn)\n\n        if (videos.isEmpty()) {'
-          ma = rep_once(ma, vid_anchor, vid_insert, "ma_video_import")
+          # 2. Launcher 4-point star icon & Video Mode hollow outline star
+          for pat in ("mipmap-*/ic_launcher*", "drawable*/ic_launcher*"):
+            for p in glob.glob(os.path.join(res, pat)):
+              if os.path.isfile(p):
+                os.remove(p)
+          for d in (
+            "drawable", "drawable-v24", "mipmap-anydpi-v26",
+            "mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi",
+            "mipmap-xxhdpi", "mipmap-xxxhdpi"
+          ):
+            os.makedirs(os.path.join(res, d), exist_ok=True)
 
-          old_row_mark = '                            val i = Intent(this@MainActivity, CardStudyActivity::class.java)\n                            i.putExtra("video_id", v.id)\n                            i.putExtra("start_card_index", validMarks.first())\n                            startActivity(i)'
-          new_row_mark = '                            val i = Intent(this@MainActivity, CardStudyActivity::class.java)\n                            i.putExtra("video_id", v.id)\n                            i.putExtra("start_card_index", validMarks.first())\n                            i.putExtra("bookmark_only_mode", true)\n                            startActivity(i)'
-          ma = rep_once(ma, old_row_mark, new_row_mark, "ma_row_mark_loop")
-          open(ma_path, "w", encoding="utf-8").write(ma)
+          sp = (
+            "M53.60,27.80 Q54.00,26.00 54.40,27.80 "
+            "C57.80,43.10 64.90,50.20 80.20,53.60 "
+            "Q82.00,54.00 80.20,54.40 "
+            "C64.90,57.80 57.80,64.90 54.40,80.20 "
+            "Q54.00,82.00 53.60,80.20 "
+            "C50.20,64.90 43.10,57.80 27.80,54.40 "
+            "Q26.00,54.00 27.80,53.60 "
+            "C43.10,50.20 50.20,43.10 53.60,27.80 Z"
+          )
+          ns = 'xmlns:android="http://schemas.android.com/apk/res/android"'
+          bg = (
+            '<?xml version="1.0" encoding="utf-8"?>\n'
+            f'<vector {ns} android:width="108dp" android:height="108dp"\n'
+            '  android:viewportWidth="108" android:viewportHeight="108">\n'
+            '  <path android:fillColor="#FFFFFF"\n'
+            '    android:pathData="M0,0h108v108h-108z"/>\n</vector>\n'
+          )
+          fg = (
+            '<?xml version="1.0" encoding="utf-8"?>\n'
+            f'<vector {ns} android:width="108dp" android:height="108dp"\n'
+            '  android:viewportWidth="108" android:viewportHeight="108">\n'
+            '  <path android:fillColor="#000000"\n'
+            f'    android:pathData="{sp}"/>\n</vector>\n'
+          )
+          ad = (
+            '<?xml version="1.0" encoding="utf-8"?>\n'
+            f'<adaptive-icon {ns}>\n'
+            '  <background android:drawable='
+            '"@drawable/ic_launcher_background"/>\n'
+            '  <foreground android:drawable='
+            '"@drawable/ic_launcher_foreground"/>\n'
+            '</adaptive-icon>\n'
+          )
+          ep = (
+            "M31.60,5.80 Q32.00,4.00 32.40,5.80 "
+            "C35.80,21.10 42.90,28.20 58.20,31.60 "
+            "Q60.00,32.00 58.20,32.40 "
+            "C42.90,35.80 35.80,42.90 32.40,58.20 "
+            "Q32.00,60.00 31.60,58.20 "
+            "C28.20,42.90 21.10,35.80 5.80,32.40 "
+            "Q4.00,32.00 5.80,31.60 "
+            "C21.10,28.20 28.20,21.10 31.60,5.80 Z"
+          )
+          ex = (
+            '<?xml version="1.0" encoding="utf-8"?>\n'
+            f'<vector {ns} android:width="22dp" android:height="22dp"\n'
+            '  android:viewportWidth="64" android:viewportHeight="64">\n'
+            '  <path android:fillColor="#00000000"\n'
+            '    android:strokeColor="#40FFFFFF" android:strokeWidth="2.8"\n'
+            '    android:strokeLineJoin="round"'
+            ' android:strokeLineCap="round"\n'
+            f'    android:pathData="{ep}"/>\n</vector>\n'
+          )
+          for rp, txt in (
+            ("drawable/ic_launcher_background.xml", bg),
+            ("drawable/ic_launcher_foreground.xml", fg),
+            ("drawable-v24/ic_launcher_foreground.xml", fg),
+            ("mipmap-anydpi-v26/ic_launcher.xml", ad),
+            ("mipmap-anydpi-v26/ic_launcher_round.xml", ad),
+            ("drawable/ic_explain_star_outline.xml", ex),
+          ):
+            with open(os.path.join(res, rp), "w", encoding="utf-8") as f:
+              f.write(txt)
 
-          ca_path = "app/src/main/java/com/knowledge/videoplayer/CardStudyActivity.kt"
-          ca = open(ca_path, encoding="utf-8").read()
+          def cb(a, b, c, d, n=24):
+            r = []
+            for i in range(n + 1):
+              t = i / n; u = 1 - t
+              r.append((
+                u**3*a[0]+3*u**2*t*b[0]+3*u*t**2*c[0]+t**3*d[0],
+                u**3*a[1]+3*u**2*t*b[1]+3*u*t**2*c[1]+t**3*d[1],
+              ))
+            return r
 
-          m_if = re.search(r'(textScroll\.isFillViewport\s*=\s*true[\s\S]*?)(\n\s*\}\s*else\s*\{)', ca)
-          assert m_if, "isFillViewport block not found"
-          blk = m_if.group(1)
-          blk = re.sub(r'Gravity\.BOTTOM', 'Gravity.TOP', blk)
-          blk = re.sub(r'tvCardText\.setPadding\([^\n]+', 'tvCardText.setPadding(dp(20), (resources.displayMetrics.heightPixels * 0.215f).toInt().coerceAtLeast(dp(155)), dp(20), dp(82))', blk)
-          if 'tvCardText.gravity' not in blk:
-              blk += '\n            tvCardText.gravity = Gravity.TOP or Gravity.START'
-          if 'tvCardText.setPadding' not in blk:
-              blk += '\n            tvCardText.setPadding(dp(20), (resources.displayMetrics.heightPixels * 0.215f).toInt().coerceAtLeast(dp(155)), dp(20), dp(82))'
-          ca = ca[:m_if.start(1)] + blk + ca[m_if.end(1):]
-          m_w = re.search(r'if\s*\(\s*suppressTypingWatcher\s*\)\s*return[^\n]*', ca)
-          assert m_w, "suppressTypingWatcher guard not found"
-          ca = ca[:m_w.end()] + '\n                val _savedScrollY = textScroll.scrollY\n                textScroll.post { if (isTypingMode && etTyping.text.isNotEmpty()) textScroll.scrollTo(0, _savedScrollY) }' + ca[m_w.end():]
+          def qd(a, b, c, n=8):
+            r = []
+            for i in range(n + 1):
+              t = i / n; u = 1 - t
+              r.append((
+                u**2*a[0]+2*u*t*b[0]+t**2*c[0],
+                u**2*a[1]+2*u*t*b[1]+t**2*c[1],
+              ))
+            return r
 
-          ca = rep_once(ca, 'val outFile = File(dir, "f_orig_${idx}.webp")', 'val outFile = File(dir, "f_exact_${idx}.webp")', "ca_exact_cache_out")
-          ca = rep_once(ca, 'val tmpFile = File(dir, "f_orig_${idx}.webp.tmp")', 'val tmpFile = File(dir, "f_exact_${idx}.webp.tmp")', "ca_exact_cache_tmp")
-          old_frame = '                val midMs = ((entry.startMs + entry.endMs) / 2L).coerceAtLeast(entry.startMs)\n                val raw = frameRetriever?.getFrameAtTime(midMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)'
+          pts = (
+            qd((53.6,27.8),(54.0,26.0),(54.4,27.8))
+            + cb((54.4,27.8),(57.8,43.1),(64.9,50.2),(80.2,53.6))
+            + qd((80.2,53.6),(82.0,54.0),(80.2,54.4))
+            + cb((80.2,54.4),(64.9,57.8),(57.8,64.9),(54.4,80.2))
+            + qd((54.4,80.2),(54.0,82.0),(53.6,80.2))
+            + cb((53.6,80.2),(50.2,64.9),(43.1,57.8),(27.8,54.4))
+            + qd((27.8,54.4),(26.0,54.0),(27.8,53.6))
+            + cb((27.8,53.6),(43.1,50.2),(50.2,43.1),(53.6,27.8))
+          )
+          for dn, px in (
+            ("mdpi",48),("hdpi",72),("xhdpi",96),
+            ("xxhdpi",144),("xxxhdpi",192)
+          ):
+            sc = px * 4; k = sc / 72.0
+            im = Image.new("RGBA", (sc, sc), (255, 255, 255, 255))
+            ImageDraw.Draw(im).polygon(
+              [((x-18.0)*k, (y-18.0)*k) for x, y in pts],
+              fill=(0, 0, 0, 255),
+            )
+            dd = os.path.join(res, f"mipmap-{dn}")
+            im.resize((px, px), Image.LANCZOS).save(
+              os.path.join(dd, "ic_launcher.png")
+            )
+            m = Image.new("L", (sc, sc), 0)
+            ImageDraw.Draw(m).ellipse([0, 0, sc-1, sc-1], fill=255)
+            im.putalpha(m)
+            im.resize((px, px), Image.LANCZOS).save(
+              os.path.join(dd, "ic_launcher_round.png")
+            )
+
+          rw(os.path.join(root, "app/src/main/AndroidManifest.xml"), lambda s:
+            re.sub(
+              r'android:roundIcon="[^"]+"',
+              'android:roundIcon="@mipmap/ic_launcher_round"',
+              re.sub(
+                r'android:icon="[^"]+"',
+                'android:icon="@mipmap/ic_launcher"', s
+              )
+            )
+          )
+
+          # 3. Models.kt (text 1..5 def 1, pen 1..5 def 2)
+          def p_models(s):
+            s = rep(s,
+              '.getInt("card_font_darkness_v2", 1).coerceIn(0, 10)',
+              '.getInt("card_font_darkness_v3", 1).coerceIn(1, 5)', "m1")
+            s = rep(s,
+              '.putInt("card_font_darkness_v2", level.coerceIn(0, 10))',
+              '.putInt("card_font_darkness_v3", level.coerceIn(1, 5))', "m2")
+            s = rep(s,
+              '.getInt("wb_width_dp", 3).coerceIn(1, 12)',
+              '.getInt("wb_width_dp_v2", 2).coerceIn(1, 5)', "m3")
+            s = rep(s,
+              '.putInt("wb_width_dp", dpVal.coerceIn(1, 12))',
+              '.putInt("wb_width_dp_v2", dpVal.coerceIn(1, 5))', "m4")
+            return rep(s,
+              '.putInt("card_font_darkness_v2", 1)',
+              '.putInt("card_font_darkness_v3", 1)', "m5")
+          rw(os.path.join(src, "Models.kt"), p_models)
+
+          # 4. MainActivity.kt (+動画を追加 & bookmark_only_mode)
+          def p_main(s):
+            ab = (
+              '        val addVideoBtn = makeActionButton('
+              '"+ 動画を追加", primary = false) {\n'
+              '            val opts = arrayOf('
+              '"動画・字幕ファイルを選択", "フォルダを一括追加")\n'
+              '            AlertDialog.Builder(this@MainActivity)'
+              '.setTitle("「${curSub.name}」に追加")\n'
+              '                .setItems(opts) { _, w -> '
+              'if (w == 0) pickFilesLauncher.launch(arrayOf("*/*")) '
+              'else pickFolderLauncher.launch(null) }.show()\n'
+              '        }.apply {\n'
+              '            layoutParams = LinearLayout.LayoutParams('
+              'LinearLayout.LayoutParams.MATCH_PARENT, dp(44))'
+              '.apply { bottomMargin = dp(14) }\n'
+              '        }\n'
+              '        contentContainer.addView(addVideoBtn)\n\n'
+            )
+            ov = (
+              '        val videos = if (searchQuery.isEmpty()) '
+              'allSubVideos else allSubVideos.filter { '
+              'it.title.contains(searchQuery, ignoreCase = true) }\n\n\n\n'
+              '        if (videos.isEmpty()) {'
+            )
+            s = rep(s, ov, ov.replace('\n\n\n\n', '\n\n' + ab), "ma1")
+            s = rep(s,
+              'i.putExtra("start_card_index", validMarks.first())\n'
+              '                            startActivity(i)',
+              'i.putExtra("start_card_index", validMarks.first())\n'
+              '                            '
+              'i.putExtra("bookmark_only_mode", true)\n'
+              '                            startActivity(i)', "ma2")
+            return s
+          rw(os.path.join(src, "MainActivity.kt"), p_main)
+
+          # 5. PlayerActivity.kt (star btnExplain + circle btnNextVideo)
+          def p_player(s):
+            s = rep(s,
+              '    private lateinit var btnSubMode: TextView\n',
+              '    private lateinit var btnSubMode: TextView\n'
+              '    private lateinit var leftTopStack: LinearLayout\n'
+              '    private lateinit var btnGptG: TextView\n', "p1")
+            s = rep(s,
+              '        leftMarginView.visibility = vis\n'
+              '        seekProgress.visibility = vis',
+              '        val inv = if (visible) View.VISIBLE'
+              ' else View.INVISIBLE\n'
+              '        leftMarginView.visibility = View.VISIBLE\n'
+              '        if (::leftTopStack.isInitialized)'
+              ' leftTopStack.visibility = inv\n'
+              '        if (::btnSubMode.isInitialized)'
+              ' btnSubMode.visibility = inv\n'
+              '        if (::btnGptG.isInitialized)'
+              ' btnGptG.visibility = inv\n'
+              '        if (::btnExplain.isInitialized)'
+              ' btnExplain.visibility = View.VISIBLE\n'
+              '        seekProgress.visibility = vis', "p2")
+            s = rep(s,
+              '        val leftTopStack = LinearLayout(this).apply {',
+              '        leftTopStack = LinearLayout(this).apply {', "p3")
+            s = rep(s,
+              '        btnNextVideo = TextView(this).apply {\n'
+              '            text = "次"\n'
+              '            gravity = Gravity.CENTER\n'
+              '            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)\n'
+              '            typeface = Typeface.create('
+              '"sans-serif-medium", Typeface.BOLD)\n'
+              '            background = null\n'
+              '            layoutParams = LinearLayout.LayoutParams('
+              'dp(sideBtnSizeDp), dp(sideBtnSizeDp))',
+              '        btnNextVideo = makeSideBtn('
+              '"次", "#00000000", sideBtnSizeDp).apply {', "p4")
+            s = rep(s,
+              'btnExplain = makeSideBtn("解", "#00000000", sideBtnSizeDp)',
+              'btnExplain = makeSideBtn("", "#00000000", sideBtnSizeDp)', "p5")
+            s = rep(s,
+              'val btnGptG = makeSideBtn("G", "#00000000", sideBtnSizeDp)',
+              'btnGptG = makeSideBtn("G", "#00000000", sideBtnSizeDp)', "p6")
+            sb = (
+              '        btnExplain.text = ""\n'
+              '        btnExplain.background = '
+              'android.graphics.drawable.LayerDrawable(arrayOf('
+              'getDrawable(R.drawable.ic_explain_star_outline)!!)).apply {\n'
+              '            setLayerGravity(0, Gravity.CENTER)\n'
+              '            setLayerSize(0, dp(22), dp(22))\n'
+              '        }\n'
+            )
+            s = rep(s, '        leftBottomStack.addView(btnGptG)\n',
+              '        leftBottomStack.addView(btnGptG)\n' + sb, "p7")
+            oe = (
+              '        btnExplain.setTextColor(Color.parseColor('
+              'if (showExplain) "#10A37F" else exOffFg))\n'
+              '        btnExplain.background = GradientDrawable().apply {\n'
+              '            shape = GradientDrawable.OVAL\n'
+              '            setColor(Color.TRANSPARENT)\n'
+              '            setStroke(dp(1), Color.parseColor('
+              'if (showExplain) "#EE10A37F" else exOffStroke))\n'
+              '        }\n'
+            )
+            return rep(s, oe, sb, "p8")
+          rw(os.path.join(src, "PlayerActivity.kt"), p_player)
+
+          # 6. CardStudyActivity.kt
+          def p_card(s):
+            s = rep(s,
+              '    private lateinit var btnIndex: TextView\n'
+              '    private lateinit var btnGear: TextView\n'
+              '    private lateinit var btnDoublePlay: TextView\n',
+              '    private lateinit var btnGear: TextView\n'
+              '    private var isBookmarkOnlyMode = false\n'
+              '    private var bookmarkPlaylist: '
+              'MutableList<Pair<String, Int>> = mutableListOf()\n'
+              '    private var bookmarkPlaylistPos = 0\n', "c1")
+            oi = (
+              '        cardIdx = if (startOverride >= 0) {\n'
+              '            startOverride.coerceIn(0, subs.size - 1)\n'
+              '        } else {\n'
+              '            v.lastCardIndex.coerceIn(0, subs.size - 1)\n'
+              '        }'
+            )
+            ni = (
+              oi + '\n'
+              '        isBookmarkOnlyMode = intent.getBooleanExtra('
+              '"bookmark_only_mode", false)\n'
+              '        if (isBookmarkOnlyMode) {\n'
+              '            rebuildBookmarkPlaylist(v.id, cardIdx)\n'
+              '            if (bookmarkPlaylist.isEmpty()) '
+              'isBookmarkOnlyMode = false\n'
+              '            else if (bookmarkPlaylist[bookmarkPlaylistPos]'
+              '.first == v.id) {\n'
+              '                cardIdx = bookmarkPlaylist[bookmarkPlaylistPos]'
+              '.second.coerceIn(0, (subs.size - 1).coerceAtLeast(0))\n'
+              '            }\n'
+              '        }'
+            )
+            s = rep(s, oi, ni, "c2")
+            ia = s.index('        btnIndex = makePill("目次"')
+            ib = s.index('        tvCounterPill = TextView(this).apply {')
+            s = s[:ia] + (
+              '        btnGear = makePill("⚙", minWidthDp = 28, '
+              'textSp = 13.5f).apply {\n'
+              '            setOnClickListener { showGearSettingsDialog() }\n'
+              '        }\n'
+            ) + s[ib:]
+            s = rep(s,
+              '        leftGroup.addView(btnIndex)\n'
+              '        leftGroup.addView(btnGear)\n'
+              '        leftGroup.addView(btnDoublePlay)\n',
+              '        leftGroup.addView(btnGear)\n', "c3")
+            s = rep(s,
+              '        cfg(btnIndex, if (land) 40 else 32, txtSp)\n'
+              '        cfg(btnGear, if (land) 34 else 27, iconSp)\n'
+              '        cfg(btnDoublePlay, if (land) 34 else 28, '
+              'if (land) 12f else 10.5f, isLast = true)\n',
+              '        cfg(btnGear, if (land) 34 else 27, '
+              'iconSp, isLast = true)\n', "c4")
+            s = rep(s,
+              '                    if (suppressTypingWatcher) return\n'
+              '                    val txt = s?.toString() ?: ""',
+              '                    if (suppressTypingWatcher) return\n'
+              '                    val _savedScrollY = textScroll.scrollY\n'
+              '                    textScroll.post { if (isTypingMode && '
+              'etTyping.text.isNotEmpty()) '
+              'textScroll.scrollTo(0, _savedScrollY) }\n'
+              '                    val txt = s?.toString() ?: ""', "c5")
+            s = rep(s,
+              '            tvCardText.gravity = '
+              'Gravity.BOTTOM or Gravity.START\n'
+              '            tvCardText.setPadding('
+              'dp(20), dp(48), dp(20), dp(82))',
+              '            tvCardText.gravity = '
+              'Gravity.TOP or Gravity.START\n'
+              '            tvCardText.setPadding(dp(20), ('
+              'resources.displayMetrics.heightPixels * 0.215f).toInt()'
+              '.coerceAtLeast(dp(155)), dp(20), dp(82))', "c6")
+            s = rep(s,
+              'val lv = cardFontDarkness.coerceIn(0, 10)',
+              'val lv = cardFontDarkness.coerceIn(1, 5)', "c7")
+            s = rep(s,
+              'text = "文字の太さ（粗細）：$cardFontDarkness / 10"',
+              'text = "文字の太さ（粗細）：$cardFontDarkness / 5"', "c8")
+            s = rep(s,
+              '            max = 10\n'
+              '            progress = cardFontDarkness.coerceIn(0, 10)',
+              '            max = 4\n'
+              '            progress = (cardFontDarkness - 1).coerceIn(0, 4)',
+              "c9")
+            s = rep(s,
+              '                        cardFontDarkness = p\n'
+              '                        tvDarkLabel.text = '
+              '"文字の太さ（粗細）：$cardFontDarkness / 10"',
+              '                        cardFontDarkness = p + 1\n'
+              '                        tvDarkLabel.text = '
+              '"文字の太さ（粗細）：$cardFontDarkness / 5"', "c10")
+            db = (
+              '        box.addView(btnAutoToggle)\n\n'
+              '        val btnDoubleToggle = TextView(this).apply {\n'
+              '            text = if (cardDoublePlay) '
+              '"再生回数：×2" else "再生回数：×1"\n'
+              '            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)\n'
+              '            gravity = Gravity.CENTER\n'
+              '            setPadding(dp(12), dp(11), dp(12), dp(11))\n'
+              '            styleGearToggle(this, cardDoublePlay)\n'
+              '            layoutParams = LinearLayout.LayoutParams('
+              'LinearLayout.LayoutParams.MATCH_PARENT, '
+              'LinearLayout.LayoutParams.WRAP_CONTENT)'
+              '.apply { topMargin = dp(8) }\n'
+              '            setOnClickListener {\n'
+              '                cardDoublePlay = !cardDoublePlay\n'
+              '                currentCardRepeatCount = 0\n'
+              '                AppStore.setCardDoublePlay('
+              'this@CardStudyActivity, cardDoublePlay)\n'
+              '                text = if (cardDoublePlay) '
+              '"再生回数：×2" else "再生回数：×1"\n'
+              '                styleGearToggle(this, cardDoublePlay)\n'
+              '            }\n'
+              '        }\n'
+              '        box.addView(btnDoubleToggle)\n'
+            )
+            s = rep(s, '        box.addView(btnAutoToggle)\n', db, "c11")
+            s = rep(s,
+              'text = "ペンの太さ：${curWidthDp} dp"',
+              'text = "ペンの太さ：${curWidthDp} / 5"', "c12")
+            s = rep(s,
+              '            me = '                val midMs = ((entry.startMs + entry.endMs) / 2L).coerceAtLeast(entry.startMs)\n                val raw = frameRetriever?.getFrameAtTime(midMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)'
           new_frame = '                val ratioPct = if (isAnimeGroup) 55L else 75L\n                val targetMs = (entry.startMs + ((entry.endMs - entry.startMs).coerceAtLeast(0L) * ratioPct / 100L)).coerceAtLeast(entry.startMs)\n                val raw = frameRetriever?.getFrameAtTime(targetMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST) ?: frameRetriever?.getFrameAtTime(targetMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)'
           ca = rep_once(ca, old_frame, new_frame, "ca_exact_frame")
 
