@@ -19,7 +19,7 @@ jobs:
             unzip -o KnowledgePlayer_Android_src.zip -d .
           fi
 
-      - name: Apply v4.2.18 patches and larger outline star button
+      - name: Apply v4.2.21 patches
         run: |
           python3 -c "import PIL" 2>/dev/null || pip install -q pillow
           python3 - << 'EOF'
@@ -32,9 +32,18 @@ jobs:
 
           g_path = "app/build.gradle.kts"
           g = open(g_path, encoding="utf-8").read()
-          g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 130', g, count=1)
-          g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "4.2.18"', g, count=1)
+          g = re.sub(r'versionCode\s*=\s*\d+', 'versionCode = 133', g, count=1)
+          g = re.sub(r'versionName\s*=\s*"[^"]+"', 'versionName = "4.2.21"', g, count=1)
           open(g_path, "w", encoding="utf-8").write(g)
+
+          mo_path = "app/src/main/java/com/knowledge/videoplayer/Models.kt"
+          mo = open(mo_path, encoding="utf-8").read()
+          mo = rep_once(mo, 'ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("card_font_darkness_v2", 1).coerceIn(0, 10)', 'ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("card_font_darkness_v3", 1).coerceIn(1, 5)', "mo_dark_get")
+          mo = rep_once(mo, 'ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("card_font_darkness_v2", level.coerceIn(0, 10)).apply()', 'ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("card_font_darkness_v3", level.coerceIn(1, 5)).apply()', "mo_dark_set")
+          mo = rep_once(mo, 'ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("wb_width_dp", 3).coerceIn(1, 12)', 'ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("wb_width_dp_v2", 2).coerceIn(1, 5)', "mo_wb_get")
+          mo = rep_once(mo, 'ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("wb_width_dp", dpVal.coerceIn(1, 12)).apply()', 'ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("wb_width_dp_v2", dpVal.coerceIn(1, 5)).apply()', "mo_wb_set")
+          mo = rep_once(mo, '.putInt("card_font_darkness_v2", 1)', '.putInt("card_font_darkness_v3", 1)\n            .putInt("wb_width_dp_v2", 2)', "mo_reset")
+          open(mo_path, "w", encoding="utf-8").write(mo)
 
           pa_path = "app/src/main/java/com/knowledge/videoplayer/PlayerActivity.kt"
           pa = open(pa_path, encoding="utf-8").read()
@@ -48,7 +57,6 @@ jobs:
           star_bg_expr = 'android.graphics.drawable.LayerDrawable(arrayOf(getDrawable(R.drawable.ic_explain_star_outline)!!)).apply { setLayerGravity(0, Gravity.CENTER); setLayerSize(0, dp(22), dp(22)) }'
           new_ex = '        btnExplain.text = ""\n        btnExplain.background = ' + star_bg_expr
           pa = rep_once(pa, old_ex, new_ex, "pa_explain_outline_star")
-
           pa_new = re.sub(r'(btnExplain\s*=\s*makeSideBtn\(\s*)"解"', r'\1""', pa)
           if pa_new == pa:
               pa_new = re.sub(r'(makeSideBtn\(\s*)"解"', r'\1""', pa, count=1)
@@ -56,11 +64,9 @@ jobs:
               pa_new = re.sub(r'(btnExplain\s*=\s*TextView[\s\S]{0,160}?text\s*=\s*)"解"', r'\1""', pa, count=1)
           assert pa_new != pa, "[pa_explain_no_text] failed to find btnExplain label"
           pa = re.sub(r'btnExplain\.text\s*=\s*"解"', 'btnExplain.text = ""', pa_new)
-
           m_gpt_add = re.search(r'[^\n]*addView\(\s*btnGptG\b[^\n]*\)', pa)
           assert m_gpt_add, "[pa_init_explain_star] addView(btnGptG) not found"
-          init_star = '\n        btnExplain.text = ""\n        btnExplain.background = ' + star_bg_expr
-          pa = pa[:m_gpt_add.end()] + init_star + pa[m_gpt_add.end():]
+          pa = pa[:m_gpt_add.end()] + '\n        btnExplain.text = ""\n        btnExplain.background = ' + star_bg_expr + pa[m_gpt_add.end():]
           open(pa_path, "w", encoding="utf-8").write(pa)
 
           ma_path = "app/src/main/java/com/knowledge/videoplayer/MainActivity.kt"
@@ -68,10 +74,15 @@ jobs:
           vid_anchor = '        val allSubVideos = AppStore.getVideos(this).filter { it.subjectId == curSub.id }\n        val videos = if (searchQuery.isEmpty()) allSubVideos else allSubVideos.filter { it.title.contains(searchQuery, ignoreCase = true) }\n\n\n\n        if (videos.isEmpty()) {'
           vid_insert = '        val allSubVideos = AppStore.getVideos(this).filter { it.subjectId == curSub.id }\n        val videos = if (searchQuery.isEmpty()) allSubVideos else allSubVideos.filter { it.title.contains(searchQuery, ignoreCase = true) }\n\n        val addVideoBtn = makeActionButton("+ 動画を追加", primary = false) {\n            val opts = arrayOf("動画・字幕ファイルを選択", "フォルダを一括追加")\n            AlertDialog.Builder(this@MainActivity)\n                .setTitle("「${curSub.name}」に追加")\n                .setItems(opts) { _, which ->\n                    if (which == 0) pickFilesLauncher.launch(arrayOf("*/*"))\n                    else pickFolderLauncher.launch(null)\n                }\n                .show()\n        }.apply {\n            layoutParams = LinearLayout.LayoutParams(\n                LinearLayout.LayoutParams.MATCH_PARENT,\n                dp(44)\n            ).apply { bottomMargin = dp(14) }\n        }\n        contentContainer.addView(addVideoBtn)\n\n        if (videos.isEmpty()) {'
           ma = rep_once(ma, vid_anchor, vid_insert, "ma_video_import")
+
+          old_row_mark = '                            val i = Intent(this@MainActivity, CardStudyActivity::class.java)\n                            i.putExtra("video_id", v.id)\n                            i.putExtra("start_card_index", validMarks.first())\n                            startActivity(i)'
+          new_row_mark = '                            val i = Intent(this@MainActivity, CardStudyActivity::class.java)\n                            i.putExtra("video_id", v.id)\n                            i.putExtra("start_card_index", validMarks.first())\n                            i.putExtra("bookmark_only_mode", true)\n                            startActivity(i)'
+          ma = rep_once(ma, old_row_mark, new_row_mark, "ma_row_mark_loop")
           open(ma_path, "w", encoding="utf-8").write(ma)
 
           ca_path = "app/src/main/java/com/knowledge/videoplayer/CardStudyActivity.kt"
           ca = open(ca_path, encoding="utf-8").read()
+
           m_if = re.search(r'(textScroll\.isFillViewport\s*=\s*true[\s\S]*?)(\n\s*\}\s*else\s*\{)', ca)
           assert m_if, "isFillViewport block not found"
           blk = m_if.group(1)
@@ -84,30 +95,47 @@ jobs:
           ca = ca[:m_if.start(1)] + blk + ca[m_if.end(1):]
           m_w = re.search(r'if\s*\(\s*suppressTypingWatcher\s*\)\s*return[^\n]*', ca)
           assert m_w, "suppressTypingWatcher guard not found"
-          inject = '\n                val _savedScrollY = textScroll.scrollY\n                textScroll.post { if (isTypingMode && etTyping.text.isNotEmpty()) textScroll.scrollTo(0, _savedScrollY) }'
-          ca = ca[:m_w.end()] + inject + ca[m_w.end():]
-          open(ca_path, "w", encoding="utf-8").write(ca)
+          ca = ca[:m_w.end()] + '\n                val _savedScrollY = textScroll.scrollY\n                textScroll.post { if (isTypingMode && etTyping.text.isNotEmpty()) textScroll.scrollTo(0, _savedScrollY) }' + ca[m_w.end():]
 
-          res = "app/src/main/res"
-          for old_icon in glob.glob(os.path.join(res, "**/ic_launcher*"), recursive=True):
-              if os.path.isfile(old_icon):
-                  os.remove(old_icon)
+          ca = rep_once(ca, 'val outFile = File(dir, "f_orig_${idx}.webp")', 'val outFile = File(dir, "f_exact_${idx}.webp")', "ca_exact_cache_out")
+          ca = rep_once(ca, 'val tmpFile = File(dir, "f_orig_${idx}.webp.tmp")', 'val tmpFile = File(dir, "f_exact_${idx}.webp.tmp")', "ca_exact_cache_tmp")
+          old_frame = '                val midMs = ((entry.startMs + entry.endMs) / 2L).coerceAtLeast(entry.startMs)\n                val raw = frameRetriever?.getFrameAtTime(midMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)'
+          new_frame = '                val ratioPct = if (isAnimeGroup) 55L else 75L\n                val targetMs = (entry.startMs + ((entry.endMs - entry.startMs).coerceAtLeast(0L) * ratioPct / 100L)).coerceAtLeast(entry.startMs)\n                val raw = frameRetriever?.getFrameAtTime(targetMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST) ?: frameRetriever?.getFrameAtTime(targetMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)'
+          ca = rep_once(ca, old_frame, new_frame, "ca_exact_frame")
 
-          mf_path = "app/src/main/AndroidManifest.xml"
-          mf = open(mf_path, encoding="utf-8").read()
-          mf = re.sub(r'android:icon="[^"]+"', 'android:icon="@mipmap/ic_launcher"', mf)
-          mf = re.sub(r'android:roundIcon="[^"]+"', 'android:roundIcon="@mipmap/ic_launcher_round"', mf)
-          open(mf_path, "w", encoding="utf-8").write(mf)
+          ca = rep_once(ca, '    private lateinit var btnIndex: TextView\n', '', "ca_rm_btnIndex_field")
+          ca = rep_once(ca, '    private lateinit var btnDoublePlay: TextView\n', '', "ca_rm_btnDouble_field")
+          ca = rep_once(ca, '    private var bookmarks = mutableSetOf<Int>()', '    private var bookmarks = mutableSetOf<Int>()\n    private var bookmarkOnlyMode = false\n    private var bookmarkPlaylist: MutableList<Pair<String, Int>> = mutableListOf()\n    private var bookmarkPos: Int = 0', "ca_bm_fields")
 
-          for d in ["drawable", "drawable-v24", "mipmap-anydpi-v26"]:
-              os.makedirs(os.path.join(res, d), exist_ok=True)
+          old_pills = '        btnIndex = makePill("目次", minWidthDp = 34).apply {\n            setOnClickListener { showSubjectDecksDialog() }\n        }\n        btnGear = makePill("⚙", minWidthDp = 28, textSp = 13.5f).apply {\n            setOnClickListener { showGearSettingsDialog() }\n        }\n        btnDoublePlay = makePill(if (cardDoublePlay) "×2" else "×1", minWidthDp = 30, textSp = 11.5f, activeBlue = false).apply {\n            setOnClickListener {\n                cardDoublePlay = !cardDoublePlay\n                currentCardRepeatCount = 0\n                AppStore.setCardDoublePlay(this@CardStudyActivity, cardDoublePlay)\n                text = if (cardDoublePlay) "×2" else "×1"\n            }\n        }'
+          new_pills = '        btnGear = makePill("⚙", minWidthDp = 28, textSp = 13.5f).apply {\n            setOnClickListener { showGearSettingsDialog() }\n        }'
+          ca = rep_once(ca, old_pills, new_pills, "ca_rm_bar_pills")
+          ca = rep_once(ca, '        leftGroup.addView(btnIndex)\n        leftGroup.addView(btnGear)\n        leftGroup.addView(btnDoublePlay)', '        leftGroup.addView(btnGear)', "ca_leftGroup_only_gear")
+          ca = rep_once(ca, '        cfg(btnIndex, if (land) 40 else 32, txtSp)\n        cfg(btnGear, if (land) 34 else 27, iconSp)\n        cfg(btnDoublePlay, if (land) 34 else 28, if (land) 12f else 10.5f, isLast = true)', '        cfg(btnGear, if (land) 34 else 27, iconSp, isLast = true)', "ca_cfg_only_gear")
 
-          star_outline_xml = '<?xml version="1.0" encoding="utf-8"?>\n<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="22dp" android:height="22dp" android:viewportWidth="64" android:viewportHeight="64">\n    <path android:fillColor="#00000000" android:strokeColor="#40FFFFFF" android:strokeWidth="2.8" android:strokeLineJoin="round" android:strokeLineCap="round" android:pathData="M31.60,5.80 Q32.00,4.00 32.40,5.80 C35.80,21.10 42.90,28.20 58.20,31.60 Q60.00,32.00 58.20,32.40 C42.90,35.80 35.80,42.90 32.40,58.20 Q32.00,60.00 31.60,58.20 C28.20,42.90 21.10,35.80 5.80,32.40 Q4.00,32.00 5.80,31.60 C21.10,28.20 28.20,21.10 31.60,5.80 Z"/>\n</vector>\n'
-          with open(os.path.join(res, "drawable/ic_explain_star_outline.xml"), "w", encoding="utf-8") as f:
-              f.write(star_outline_xml)
+          m_toc = re.search(r'\n    private fun showSubjectDecksDialog\(\) \{[\s\S]*?\n    \}\n(?=\n    private fun )', ca)
+          assert m_toc, "showSubjectDecksDialog block not found"
+          ca = ca[:m_toc.start()] + '\n' + ca[m_toc.end():]
 
-          bg_xml = '<?xml version="1.0" encoding="utf-8"?>\n<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">\n    <path android:fillColor="#FFFFFF" android:pathData="M0,0h108v108h-108z"/>\n</vector>\n'
-          fg_xml = '<?xml version="1.0" encoding="utf-8"?>\n<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">\n    <path android:fillColor="#000000" android:pathData="M53.60,27.80 Q54.00,26.00 54.40,27.80 C57.80,43.10 64.90,50.20 80.20,53.60 Q82.00,54.00 80.20,54.40 C64.90,57.80 57.80,64.90 54.40,80.20 Q54.00,82.00 53.60,80.20 C50.20,64.90 43.10,57.80 27.80,54.40 Q26.00,54.00 27.80,53.60 C43.10,50.20 50.20,43.10 53.60,27.80 Z"/>\n</vector>\n'
+          gear_anchor = '        box.addView(btnAutoToggle)\n\n        // Whiteboard (S Pen only) toggle'
+          gear_insert = '        box.addView(btnAutoToggle)\n\n        val btnDoubleToggle = TextView(this).apply {\n            text = if (cardDoublePlay) "連続再生回数：×2" else "連続再生回数：×1"\n            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)\n            gravity = Gravity.CENTER\n            setPadding(dp(12), dp(11), dp(12), dp(11))\n            styleGearToggle(this, cardDoublePlay)\n            layoutParams = LinearLayout.LayoutParams(\n                LinearLayout.LayoutParams.MATCH_PARENT,\n                LinearLayout.LayoutParams.WRAP_CONTENT\n            ).apply { topMargin = dp(10) }\n            setOnClickListener {\n                cardDoublePlay = !cardDoublePlay\n                currentCardRepeatCount = 0\n                AppStore.setCardDoublePlay(this@CardStudyActivity, cardDoublePlay)\n                text = if (cardDoublePlay) "連続再生回数：×2" else "連続再生回数：×1"\n                styleGearToggle(this, cardDoublePlay)\n            }\n        }\n        box.addView(btnDoubleToggle)\n\n        // Whiteboard (S Pen only) toggle'
+          ca = rep_once(ca, gear_anchor, gear_insert, "ca_gear_double_play")
+
+          ca = rep_once(ca, 'val lv = cardFontDarkness.coerceIn(0, 10)', 'val lv = cardFontDarkness.coerceIn(1, 5)', "ca_lv_clamp")
+          old_dark_ui = '        val tvDarkLabel = TextView(this).apply {\n            text = "文字の太さ（粗細）：$cardFontDarkness / 10"\n            setTextColor(cText())\n            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)\n            typeface = Typeface.DEFAULT_BOLD\n            setPadding(0, dp(6), 0, dp(2))\n        }\n        val seekDark = SeekBar(this).apply {\n            max = 10\n            progress = cardFontDarkness.coerceIn(0, 10)\n            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {\n                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {\n                    if (fromUser) {\n                        cardFontDarkness = p\n                        tvDarkLabel.text = "文字の太さ（粗細）：$cardFontDarkness / 10"'
+          new_dark_ui = '        val tvDarkLabel = TextView(this).apply {\n            text = "文字の太さ（粗細）：$cardFontDarkness / 5"\n            setTextColor(cText())\n            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)\n            typeface = Typeface.DEFAULT_BOLD\n            setPadding(0, dp(6), 0, dp(2))\n        }\n        val seekDark = SeekBar(this).apply {\n            max = 4\n            progress = (cardFontDarkness - 1).coerceIn(0, 4)\n            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {\n                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {\n                    if (fromUser) {\n                        cardFontDarkness = p + 1\n                        tvDarkLabel.text = "文字の太さ（粗細）：$cardFontDarkness / 5"'
+          ca = rep_once(ca, old_dark_ui, new_dark_ui, "ca_dark_slider")
+
+          old_wb_ui = '        val tvWidthLabel = TextView(this).apply {\n            text = "ペンの太さ：${curWidthDp} dp"\n            setTextColor(cText())\n            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)\n            setPadding(0, dp(10), 0, dp(4))\n        }\n        val seekWidth = SeekBar(this).apply {\n            max = 11\n            progress = (curWidthDp - 1).coerceIn(0, 11)\n            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {\n                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {\n                    if (fromUser) {\n                        curWidthDp = p + 1\n                        tvWidthLabel.text = "ペンの太さ：${curWidthDp} dp"'
+          new_wb_ui = '        val tvWidthLabel = TextView(this).apply {\n            text = "ペンの太さ：${curWidthDp} / 5"\n            setTextColor(cText())\n            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)\n            setPadding(0, dp(10), 0, dp(4))\n        }\n        val seekWidth = SeekBar(this).apply {\n            max = 4\n            progress = (curWidthDp - 1).coerceIn(0, 4)\n            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {\n                override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {\n                    if (fromUser) {\n                        curWidthDp = p + 1\n                        tvWidthLabel.text = "ペンの太さ：${curWidthDp} / 5"'
+          ca = rep_once(ca, old_wb_ui, new_wb_ui, "ca_wb_slider")
+          ca = rep_once(ca, 'AppStore.setWbWidthDp(this@CardStudyActivity, 3)', 'curWidthDp = 2\n                AppStore.setWbWidthDp(this@CardStudyActivity, 2)\n                seekDark.progress = 0\n                tvDarkLabel.text = "文字の太さ（粗細）：1 / 5"\n                seekWidth.progress = 1\n                tvWidthLabel.text = "ペンの太さ：2 / 5"', "ca_reset_defaults")
+
+          old_oncreate_start = '        val startOverride = intent.getIntExtra("start_card_index", intent.getIntExtra("start_index", -1))\n        cardIdx = if (startOverride >= 0) {\n            startOverride.coerceIn(0, subs.size - 1)\n        } else {\n            v.lastCardIndex.coerceIn(0, subs.size - 1)\n        }'
+          new_oncreate_start = '        val startOverride = intent.getIntExtra("start_card_index", intent.getIntExtra("start_index", -1))\n        bookmarkOnlyMode = intent.getBooleanExtra("bookmark_only_mode", false)\n        if (bookmarkOnlyMode) {\n            bookmarkPlaylist.clear()\n            for (sv in allVideos.filter { it.subjectId == subjectId && it.subtitleCount > 0 }) {\n                for (bIdx in sv.bookmarkedCards.filter { it in 0 until sv.subtitleCount }.distinct().sorted()) {\n                    bookmarkPlaylist.add(sv.id to bIdx)\n                }\n            }\n            if (bookmarkPlaylist.isEmpty()) {\n                Toast.makeText(this, "ブックマークされたカードがありません", Toast.LENGTH_SHORT).show()\n                finish()\n                return\n            }\n            val foundPos = bookmarkPlaylist.indexOfFirst { it.first == v.id && (startOverride < 0 || it.second == startOverride) }\n            bookmarkPos = if (foundPos >= 0) foundPos else 0\n            val firstTarget = bookmarkPlaylist[bookmarkPos]\n            if (firstTarget.first != v.id) {\n                val fv = allVideos.firstOrNull { it.id == firstTarget.first }\n                if (fv != null) {\n                    videoItem = fv\n                    subs = AppStore.loadSrtForVideo(this, fv.srtFileName, subjectId)\n                }\n            }\n            cardIdx = firstTarget.second.coerceIn(0, (subs.size - 1).coerceAtLeast(0))\n        } else {\n            cardIdx = if (startOverride >= 0) {\n                startOverride.coerceIn(0, subs.size - 1)\n            } else {\n                v.lastCardIndex.coerceIn(0, subs.size - 1)\n            }\n        }'
+          ca = rep_once(ca, old_oncreate_start, new_oncreate_start, "ca_oncreate_bm_mode")
+
+          ol0,54.40 Q26.00,54.00 27.80,53.60 C43.10,50.20 50.20,43.10 53.60,27.80 Z"/>\n</vector>\n'
           anydpi_xml = '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@drawable/ic_launcher_background"/>\n    <foreground android:drawable="@drawable/ic_launcher_foreground"/>\n    <monochrome android:drawable="@drawable/ic_launcher_foreground"/>\n</adaptive-icon>\n'
 
           for p, content in [
